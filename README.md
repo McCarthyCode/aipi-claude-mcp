@@ -1,7 +1,8 @@
 # AiPi Claude MCP
 
-An MCP server that lets an AiPi voice assistant ask Claude questions, using a Claude
-Pro plan through headless Claude Code, and also tell the time and weather.
+An MCP server that lets an AiPi voice assistant ask Claude questions, using your own
+Claude subscription through headless Claude Code, and also tell the time and weather.
+For one person's own use; see [Plans and terms](docs/server.md#plans-and-terms).
 
 [![CI](https://img.shields.io/github/actions/workflow/status/McCarthyCode/aipi-claude-mcp/ci.yml?branch=main&label=CI)](https://github.com/McCarthyCode/aipi-claude-mcp/actions/workflows/ci.yml)
 [![Release status](https://img.shields.io/github/actions/workflow/status/McCarthyCode/aipi-claude-mcp/release.yml?branch=main&label=release%20status)](https://github.com/McCarthyCode/aipi-claude-mcp/actions/workflows/release.yml)
@@ -16,7 +17,7 @@ The AiPi's assistant can call custom MCP tools. This server gives it:
 
 - `ask_claude`: a question answered by Claude, with web search, in a short reply
   written to be spoken aloud. Follow-up questions keep their context.
-- `claude_usage`: how much of the plan's session and weekly limits is used.
+- `claude_usage`: how much of your plan's usage limits is used.
 - `get_weather` and `get_time`.
 
 It runs in Docker, speaks MCP's streamable HTTP transport at `/mcp` (and the older

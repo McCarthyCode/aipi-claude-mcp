@@ -1,6 +1,6 @@
 """MCP server that lets an AiPi voice assistant hand questions to Claude.
 
-Claude runs through headless Claude Code on the user's Pro plan. The server speaks the
+Claude runs through headless Claude Code on the user's own Claude subscription. The server speaks the
 MCP Streamable HTTP transport at /mcp and the legacy SSE transport at /sse, serves plan
 usage at /usage.json, and requires a bearer token everywhere except /healthz.
 """

@@ -1,4 +1,4 @@
-"""Runs Claude through headless Claude Code, billed to the user's Pro plan.
+"""Runs Claude through headless Claude Code, on the user's own Claude subscription.
 
 Each question is one `claude -p` subprocess, locked down to the WebSearch tool:
 no shell, no file edits, no web fetches, no MCP servers, no settings files, no prompts.

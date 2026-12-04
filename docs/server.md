@@ -1,21 +1,23 @@
 # The MCP server
 
-An MCP server that lets an AiPi voice assistant hand questions to Claude, billed to
-your Claude Pro (or Max) plan instead of API credit. It runs Claude through headless
-[Claude Code](https://code.claude.com/docs) with a long-lived plan token, locked down
-so Claude can search the web and do nothing else. It also answers weather and time
-questions itself, and reports how much of the plan's usage limits is left.
+An MCP server that lets an AiPi voice assistant hand questions to Claude, using a
+Claude subscription that includes Claude Code (Pro, Max, Ultra, Team or Enterprise)
+instead of API credit. It runs Claude through headless
+[Claude Code](https://code.claude.com/docs) with a long-lived token for your
+subscription, locked down so Claude can search the web and do nothing else. It also
+answers weather and time questions itself, and reports how much of your plan's usage
+limits is left. It's for one person's own use: see [Plans and terms](#plans-and-terms).
 
 It speaks MCP's Streamable HTTP transport at `/mcp` and the older SSE transport at
-`/sse`, requires a bearer token, and runs as its own Tailscale node published to the internet with Funnel, so the AiPi's
-cloud console can reach it.
+`/sse`, requires a bearer token, and runs as its own Tailscale node published to the
+internet with Funnel, so the AiPi's cloud console can reach it.
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
 | `ask_claude(question, new_conversation=false)` | Sends the question to Claude and returns a short answer written to be spoken aloud. Claude can search the web. Follow-up questions keep context for 15 minutes. |
-| `claude_usage()` | Says how much of the plan's five-hour and weekly limits is used and when each resets, plus how full the current conversation's context is. |
+| `claude_usage()` | Says how much of your plan's usage limits (five-hour and weekly, where the plan has them) is used and when each resets, plus how full the current conversation's context is. |
 | `get_weather(location="")` | Current conditions and today's high, low and chance of rain from [Open-Meteo](https://open-meteo.com/) (no key needed). Takes "Chicago, IL" or "Paris, France"; empty uses `DEFAULT_LOCATION`. |
 | `get_time(timezone="")` | The local time and date, or the time in an IANA zone ("Europe/London") or a named place ("Tokyo"). |
 
@@ -27,7 +29,7 @@ All replies are plain sentences for text-to-speech.
 |---|---|---|
 | `POST /mcp` | Bearer token | MCP Streamable HTTP, stateless, JSON responses. |
 | `GET /sse`, `POST /messages/` | Bearer token | MCP over the legacy SSE transport, for clients that only speak SSE. |
-| `GET /usage.json` | Bearer token | Plan and context usage (below). |
+| `GET /usage.json` | Bearer token | Plan usage and context usage (below). |
 | `GET /healthz` | None | `ok`. |
 
 Every path except `/healthz` answers `401` without `Authorization: Bearer <AIPI_MCP_TOKEN>`.
@@ -45,19 +47,21 @@ without a full JSON library:
 
 | Field | Meaning |
 |---|---|
-| `status` | `ok`; `limited` when a plan limit is reached; `unknown` until the first `ask_claude` call reports the limits. |
-| `session_pct` | Percent (0–100) of the plan's five-hour window used. |
+| `status` | `ok`; `limited` when a usage limit is reached; `unknown` until an `ask_claude` call reports at least one limit. |
+| `session_pct` | Percent (0–100) of your plan's five-hour window used. |
 | `session_reset` | When that window resets, Unix epoch seconds. |
-| `weekly_pct` | Percent (0–100) of the plan's seven-day window used. |
+| `weekly_pct` | Percent (0–100) of your plan's seven-day window used. |
 | `weekly_reset` | When that window resets, Unix epoch seconds. |
 | `context_pct` | Percent (0–100) of the model's context window the current conversation uses. It drops to 0 when a new conversation starts. |
 | `as_of` | When the values were last updated, Unix epoch seconds. |
 
-A percentage the server hasn't seen yet is `-1`, and a time is `0`. Once a
+A percentage the server hasn't seen yet is `-1`, and a time is `0`. Not every plan
+has both windows (Ultra has a weekly limit only, and Team and Enterprise limits are
+set by the organization), so a window your plan doesn't report stays `-1`/`0`. Once a
 window's reset time passes, its cached numbers are stale, so it reads `-1`/`0`
 (and `status` stops saying `limited`) until the next call refreshes it.
 
-**Where the numbers come from.** The server never polls the plan. Every
+**Where the numbers come from.** The server never polls for usage. Every
 `ask_claude` call runs `claude -p --output-format stream-json --verbose`, which
 emits a `rate_limit_event` whose `rate_limit_info.unifiedWindows` carries the
 five-hour and seven-day utilization and reset times; the final `result` event
@@ -70,6 +74,34 @@ from your other Claude apps only as of then.
 versions. That's why the image pins `CLAUDE_CODE_VERSION`: check `/usage.json`
 after bumping it. If the event or a field disappears, the server keeps working and
 reports `-1` and `unknown`.
+
+## Plans and terms
+
+Checked against Anthropic's published policies on 2026-12-04; check them again
+before relying on this.
+
+- **Which plans.** Claude Code, and so `claude setup-token`, needs a Claude
+  subscription that includes it: Pro, Max, Ultra, Team or Enterprise. The Free
+  plan doesn't include Claude Code. See
+  [Set up Claude Code](https://code.claude.com/docs/en/setup) and
+  [Authentication](https://code.claude.com/docs/en/authentication) ("Generate a
+  long-lived token").
+- **Shared limits.** Claude Code's usage counts against the same limits as
+  claude.ai. See
+  [Using Claude Code with your Pro or Max plan](https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan).
+  Pro and Max have five-hour and weekly limits; Ultra has weekly limits only. So
+  some `/usage.json` fields may be missing or unknown on your plan.
+- **One person's own use.** The token signs in as you. The
+  [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) (section 2) say
+  not to share your account credentials or make your account available to anyone
+  else, and the [Usage Policy](https://www.anthropic.com/aup) forbids services that
+  route other people's requests through consumer subscriptions. Team and
+  Enterprise accounts are also under their organization's admin policies and
+  commercial terms.
+
+> **Single user only.** Run this server for yourself, on your own AiPi. Keep
+> `AIPI_MCP_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` private, and don't share the
+> server, its URL or its token with anyone else.
 
 ## Billing and limits
 
@@ -115,8 +147,9 @@ possible:
 2. **Auth key.** In the Tailscale admin console, create an auth key tagged
    `tag:aipi-claude-mcp` (not reusable, not ephemeral).
 
-3. **Plan token.** On any computer with Claude Code, signed in to your Pro or Max
-   account, run `claude setup-token` and copy the token it prints.
+3. **Subscription token.** On any computer with Claude Code, signed in to your own
+   Claude account (see [Plans and terms](#plans-and-terms)), run
+   `claude setup-token` and copy the token it prints.
 
 4. **Configure.**
 
@@ -155,7 +188,7 @@ possible:
 ## AiPi "Add Custom MCP" form
 
 - **MCP Name:** `Claude`
-- **MCP Description:** `Ask Claude hard questions and about current events (it can search the web), check the weather or the time, or ask how much of the Claude plan is left. Returns short spoken answers.`
+- **MCP Description:** `Ask Claude hard questions and about current events (it can search the web), check the weather or the time, or ask how much of my Claude usage is left. Returns short spoken answers.`
 - **Parameter Configuration:** the AiPi manual says custom MCPs support only SSE,
   while the console form offers both SSE and streamable. The server speaks both, so
   use the SSE variant first:
@@ -217,5 +250,5 @@ To change the Claude Code version, build with
 
 Everything except `/healthz` requires the bearer token, and each `ask_claude` call
 spends your plan's usage, so keep the token secret and rotate it (edit `.env`,
-`docker compose up -d`) if it leaks. If the plan token leaks, revoke it from your
+`docker compose up -d`) if it leaks. If the subscription token leaks, revoke it from your
 Claude account settings and create a new one with `claude setup-token`.

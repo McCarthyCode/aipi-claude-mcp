@@ -173,9 +173,11 @@ class UsageCache:
 
         session = self.window("session")
         weekly = self.window("weekly")
+        # Not every plan has both windows (some have a weekly limit only), so one
+        # known window is enough for "ok".
         if "rejected" in (session.get("status"), weekly.get("status")):
             status = "limited"
-        elif session.get("used_pct") is None or weekly.get("used_pct") is None:
+        elif session.get("used_pct") is None and weekly.get("used_pct") is None:
             status = "unknown"
         else:
             status = "ok"
