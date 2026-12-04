@@ -1,0 +1,140 @@
+# Checks every PR to main. See docs/releases.md ("Checks") for what each job covers.
+# Read-only: no job writes to the repo or a registry, comments, merges or uses a secret.
+#
+# The repo starts with workflows and docs only; the server's code and Dockerfile
+# arrive later. The "files" job looks at what the commit has, and each check
+# that needs files it doesn't have is skipped (a skipped job reports as passing).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  files:
+    name: Find what to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      python: ${{ steps.found.outputs.python }}
+      docker: ${{ steps.found.outputs.docker }}
+      markdown: ${{ steps.found.outputs.markdown }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for Python, a Dockerfile and Markdown
+        id: found
+        run: |
+          {
+            echo "python=${{ hashFiles('app/**/*.py') != '' }}"
+            echo "docker=${{ hashFiles('Dockerfile') != '' }}"
+            echo "markdown=${{ hashFiles('**/*.md') != '' }}"
+          } >> "$GITHUB_OUTPUT"
+
+  python:
+    name: Lint and compile the Python
+    needs: files
+    if: needs.files.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      RUFF_VERSION: 0.17.6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The image's Python (python:3.15-slim).
+          python-version: "3.15"
+      - name: Install ruff
+        run: pip install "ruff==${RUFF_VERSION}"
+      - name: Lint
+        run: ruff check --output-format=github app
+      - name: Format
+        run: ruff format --check --diff app
+      # Byte-compiles every file, so a syntax error fails here even in code the
+      # linter skips.
+      - name: Compile
+        run: python -m compileall -q app
+
+  docker:
+    name: Build the image (no push)
+    needs: files
+    if: needs.files.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # amd64 only, for speed; release.yml builds every published platform.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+
+  actionlint:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run actionlint
+        run: |
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$tarball"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+  links:
+    name: Check Markdown links
+    needs: files
+    if: needs.files.outputs.markdown == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      LYCHEE_VERSION: 0.24.2
+      LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Offline: only links to files in the repo, and their #fragments, are
+      # checked. External links (badges, the GHCR package page before the first
+      # image) would make the check depend on other sites being up.
+      - name: Run lychee
+        run: |
+          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$tarball"
+          echo "${LYCHEE_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" --strip-components=1 \
+            lychee-x86_64-unknown-linux-gnu/lychee
+          "$RUNNER_TEMP/lychee" --offline --include-fragments --no-progress './**/*.md'

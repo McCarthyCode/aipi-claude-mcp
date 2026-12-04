@@ -1,0 +1,38 @@
+# Keeps the pinned action SHAs, the server's Python packages and the image's
+# base current. Dependabot only opens PRs; they go through CI and review like
+# any other.
+# The cooldown skips releases younger than a week, so a bad release has time
+# to be caught and yanked before it's proposed. The release:patch label lets its
+# PRs pass the release-label check. Setting labels replaces Dependabot's defaults
+# (dependencies, github_actions, pip, docker), which this repo doesn't have.
+# The pip and docker entries find nothing to update until the server's
+# app/requirements.txt and Dockerfile exist.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: ["release:patch"]
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /app
+    schedule:
+      interval: monthly
+    labels: ["release:patch"]
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    labels: ["release:patch"]
+    cooldown:
+      default-days: 7
