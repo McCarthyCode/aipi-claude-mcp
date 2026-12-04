@@ -56,8 +56,10 @@ without a full JSON library:
 | `as_of` | When the values were last updated, Unix epoch seconds. |
 
 A percentage the server hasn't seen yet is `-1`, and a time is `0`. Not every plan
-has both windows (Ultra has a weekly limit only, and Team and Enterprise limits are
-set by the organization), so a window your plan doesn't report stays `-1`/`0`. Once a
+has both windows (verified Ultra accounts have no five-hour limit; for Team and
+Enterprise, see your organization's plan), so a window your plan doesn't report
+stays `-1`/`0`. `weekly_pct` is the overall seven-day limit only; it doesn't show
+the separate one-model weekly limit that Max and Ultra plans also have. Once a
 window's reset time passes, its cached numbers are stale, so it reads `-1`/`0`
 (and `status` stops saying `limited`) until the next call refreshes it.
 
@@ -88,9 +90,13 @@ before relying on this.
   long-lived token").
 - **Shared limits.** Claude Code's usage counts against the same limits as
   claude.ai. See
-  [Using Claude Code with your Pro or Max plan](https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan).
-  Pro and Max have five-hour and weekly limits; Ultra has weekly limits only. So
-  some `/usage.json` fields may be missing or unknown on your plan.
+  [Use Claude Code with your Pro, Max, or Ultra plan](https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan).
+  Pro and Max have five-hour and weekly limits. Ultra has a weekly limit, and
+  verified Ultra accounts have no five-hour limit. Max and Ultra also have a
+  separate weekly limit for one model. For Team and Enterprise, see your
+  organization's plan and
+  [Anthropic's article for Team and Enterprise members](https://support.claude.com/en/articles/11845131).
+  So some `/usage.json` fields may be missing or unknown on your plan.
 - **One person's own use.** The token signs in as you. The
   [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) (section 2) say
   not to share your account credentials or make your account available to anyone
