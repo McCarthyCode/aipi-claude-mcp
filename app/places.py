@@ -47,7 +47,7 @@ WMO_CODES = {
 def local_zone() -> ZoneInfo:
     try:
         return ZoneInfo(LOCAL_TZ)
-    except (ZoneInfoNotFoundError, ValueError):
+    except ZoneInfoNotFoundError, ValueError:
         return ZoneInfo("UTC")
 
 
@@ -131,7 +131,7 @@ async def get_weather(location: str) -> str:
             )
             r.raise_for_status()
             data = r.json()
-    except (httpx.HTTPError, ValueError, KeyError):
+    except httpx.HTTPError, ValueError, KeyError:
         return "I couldn't get the weather just now."
 
     try:
@@ -151,7 +151,7 @@ async def get_weather(location: str) -> str:
         if isinstance(wind, int | float) and wind >= 15:
             text += f" Wind is {round(wind)} {wind_unit}."
         return text
-    except (KeyError, IndexError, TypeError):
+    except KeyError, IndexError, TypeError:
         return "I couldn't get the weather just now."
 
 
@@ -165,17 +165,17 @@ async def get_time(timezone: str) -> str:
         try:
             zone = ZoneInfo(timezone)
             label = timezone.split("/")[-1].replace("_", " ")
-        except (ZoneInfoNotFoundError, ValueError):
+        except ZoneInfoNotFoundError, ValueError:
             try:
                 async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
                     geo = await geocode(client, timezone)
-            except (httpx.HTTPError, ValueError):
+            except httpx.HTTPError, ValueError:
                 return "I couldn't look up that place just now."
             if not geo or not geo.get("timezone"):
                 return f"I don't know the time zone for {timezone}."
             try:
                 zone = ZoneInfo(geo["timezone"])
-            except (ZoneInfoNotFoundError, ValueError):
+            except ZoneInfoNotFoundError, ValueError:
                 return f"I don't know the time zone for {timezone}."
             label = _place_name(geo)
     now = datetime.now(zone)

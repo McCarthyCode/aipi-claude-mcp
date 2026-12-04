@@ -189,7 +189,7 @@ class Claude:
             proc.stdin.write(question.encode())
             await proc.stdin.drain()
             proc.stdin.close()
-        except (BrokenPipeError, ConnectionResetError):
+        except BrokenPipeError, ConnectionResetError:
             # Claude Code exited before reading the question; its output says why.
             log.warning("Claude Code closed stdin early")
         stderr_task = asyncio.create_task(proc.stderr.read())

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Claude Code, installed with the native installer as a non-root user and pinned.
-FROM python:3.13-slim AS claude-code
+FROM python:3.15-slim AS claude-code
 ARG CLAUDE_CODE_VERSION=2.1.336
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -13,7 +13,7 @@ RUN curl -fsSL https://claude.ai/install.sh -o /tmp/install.sh \
  && cp "$(readlink -f "$HOME/.local/bin/claude")" /tmp/claude \
  && /tmp/claude --version
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HOME=/home/mcp \
