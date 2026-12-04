@@ -132,6 +132,8 @@ class UsageCache:
                 entry = max(entries, key=lambda e: e.get("inputTokens") or 0, default=None)
             if entry and isinstance(entry.get("contextWindow"), int) and entry["contextWindow"] > 0:
                 window = entry["contextWindow"]
+        if not tokens:
+            return  # a failed call (for example an auth error) used nothing
         self.context = {
             "tokens": tokens,
             "window": window,
