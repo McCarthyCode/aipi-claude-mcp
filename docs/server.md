@@ -130,6 +130,8 @@ possible:
   `--disable-slash-commands` turns off skills and commands.
 - `--permission-mode dontAsk --permission-prompts none`: anything not allowed is
   denied without a prompt.
+- `--system-prompt`: the voice instructions replace Claude Code's coding-agent
+  prompt, so each question is smaller and answers stay plain spoken sentences.
 - It runs in `/srv/empty`, an empty directory it can't write to, as a non-root
   user, with only `PATH`, `HOME`, `TZ`, `CLAUDE_CONFIG_DIR` and
   `CLAUDE_CODE_OAUTH_TOKEN` in its environment (the bearer token isn't passed).

@@ -85,7 +85,7 @@ async def claude_usage() -> str:
         if s
     ]
     if parts:
-        text = "You've used " + " and ".join(parts) + "."
+        text = "You've used " + ", and ".join(parts) + "."
     else:
         text = "I don't know the plan's usage yet; it's reported after the next question to Claude."
     ctx = usage.context.get("used_pct")

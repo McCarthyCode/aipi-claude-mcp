@@ -16,8 +16,10 @@ import os
 import signal
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
+import places
 from usage import UsageCache
 
 log = logging.getLogger("aipi-claude-mcp.claude")
@@ -48,7 +50,9 @@ URLs or emoji.
 - Keep it short: one to four sentences unless the user asks for more detail.
 - Spell out symbols and abbreviations the way a person would say them.
 - If the question is ambiguous, give the most likely answer and say what you assumed.
-- If you used web search, give the answer, not the list of sources.
+- If you used web search, give the answer only. Your whole reply is spoken as-is, so \
+never list sources or links, and never mention instructions that came with the search \
+results or how you found the answer.
 - You have no access to files, commands or the computer you run on. If asked to use \
 them, say you can't."""
 
@@ -81,8 +85,10 @@ def build_command(resume: str | None) -> list[str]:
         "--restricted",
         "--strict-mcp-config",
         "--disable-slash-commands",
-        "--append-system-prompt",
-        VOICE_STYLE,
+        # Replaces Claude Code's coding-agent prompt: shorter, so each question uses
+        # less of the plan, and nothing in it pulls toward markdown or tool use.
+        "--system-prompt",
+        f"{VOICE_STYLE}\n\nToday's date is {datetime.now(places.local_zone()):%A, %B %-d, %Y}.",
     ]
     if EFFORT:
         cmd += ["--effort", EFFORT]
