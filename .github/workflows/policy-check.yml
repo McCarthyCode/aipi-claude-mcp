@@ -7,9 +7,10 @@
 #
 # Once a month is enough. A real run that passes on main (the schedule, a push,
 # or by hand on main) records the month in the Actions cache (key
-# policy-check-YYYY-MM); later runs that month find it and stop in seconds. Three things run it anyway: the
-# "force" input, a change to what's checked (the manifest, the script, this
-# workflow or docs/server.md), and a month with no passing run yet.
+# policy-check-YYYY-MM); later runs that month find it and stop in seconds.
+# Three things run it anyway: the "force" input, a change to what's checked (the
+# manifest, the script, this workflow or docs/server.md), and a month with no
+# passing run yet.
 #
 # Read-only and keyless: it fetches public pages over HTTPS, never calls a
 # Claude or Anthropic API, and uses no secret.

@@ -56,7 +56,8 @@ uses no key or token.
 
 The month is recorded in the Actions cache (key `policy-check-YYYY-MM`) after a
 passing check on `main`: the scheduled run, a push, or a run by hand on `main`. A
-pull request's run, or a run by hand on another branch, never records it. Later runs that month find the key and skip the check, except when:
+pull request's run, or a run by hand on another branch, never records it. Later
+runs that month find the key and skip the check, except when:
 
 - **force** is ticked, or
 - the change touches what's checked: `.github/policy-claims.json`,
