@@ -19,13 +19,14 @@ The AiPi's assistant can call custom MCP tools. This server gives it:
 - `claude_usage`: how much of the plan's session and weekly limits is used.
 - `get_weather` and `get_time`.
 
-It runs in Docker, speaks MCP's streamable HTTP transport at `/mcp` behind a bearer
-token, and is reached from the internet through its own Tailscale node with Funnel.
+It runs in Docker, speaks MCP's streamable HTTP transport at `/mcp` (and the older
+SSE transport at `/sse`) behind a bearer token, and is reached from the internet
+through its own Tailscale node with Funnel.
 
 ## Status
 
-Early. This repo so far has its CI, releases and docs. The server itself, its
-Dockerfile and its setup guide, `docs/server.md`, arrive in #2.
+Early. Setup, the tools, `/usage.json` and the AiPi form values are in
+[docs/server.md](docs/server.md).
 
 ## How releases work
 
