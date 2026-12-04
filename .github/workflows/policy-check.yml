@@ -54,8 +54,9 @@ jobs:
         with:
           persist-credentials: false
           # A PR's merge commit and its first parent (main), or a push's range
-          # (full history: "before" may be several commits back). The string '0'
-          # because a number 0 is falsy in an expression and would fall through to 2.
+          # (full history: "before" may be several commits back). The string
+          # '0', because a number 0 is falsy in an expression and would fall
+          # through to 2.
           fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
 
       - name: Decide whether to check
