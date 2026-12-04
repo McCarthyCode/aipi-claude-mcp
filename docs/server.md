@@ -1,0 +1,198 @@
+# The MCP server
+
+An MCP server that lets an AiPi voice assistant hand questions to Claude, billed to
+your Claude Pro (or Max) plan instead of API credit. It runs Claude through headless
+[Claude Code](https://code.claude.com/docs) with a long-lived plan token, locked down
+so Claude can search the web and do nothing else. It also answers weather and time
+questions itself, and reports how much of the plan's usage limits is left.
+
+It speaks MCP's Streamable HTTP transport at `/mcp`, requires a bearer token, and
+runs as its own Tailscale node published to the internet with Funnel, so the AiPi's
+cloud console can reach it.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `ask_claude(question, new_conversation=false)` | Sends the question to Claude and returns a short answer written to be spoken aloud. Claude can search the web. Follow-up questions keep context for 15 minutes. |
+| `claude_usage()` | Says how much of the plan's five-hour and weekly limits is used and when each resets, plus how full the current conversation's context is. |
+| `get_weather(location="")` | Current conditions and today's high, low and chance of rain from [Open-Meteo](https://open-meteo.com/) (no key needed). Takes "Chicago, IL" or "Paris, France"; empty uses `DEFAULT_LOCATION`. |
+| `get_time(timezone="")` | The local time and date, or the time in an IANA zone ("Europe/London") or a named place ("Tokyo"). |
+
+All replies are plain sentences for text-to-speech.
+
+## HTTP endpoints
+
+| Path | Auth | Returns |
+|---|---|---|
+| `POST /mcp` | Bearer token | MCP Streamable HTTP, stateless, JSON responses. |
+| `GET /usage.json` | Bearer token | Plan and context usage (below). |
+| `GET /healthz` | None | `ok`. |
+
+Every path except `/healthz` answers `401` without `Authorization: Bearer <AIPI_MCP_TOKEN>`.
+
+### `/usage.json`
+
+For the AiPi firmware's progress bars on its 128×128 touchscreen. It's one flat
+object of integers (plus one short string), so a small microcontroller can parse it
+without a full JSON library:
+
+```json
+{"status":"ok","session_pct":15,"session_reset":1796420400,"weekly_pct":37,"weekly_reset":1796832000,"context_pct":1,"as_of":1796406802}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | `ok`; `limited` when a plan limit is reached; `unknown` until the first `ask_claude` call reports the limits. |
+| `session_pct` | Percent (0–100) of the plan's five-hour window used. |
+| `session_reset` | When that window resets, Unix epoch seconds. |
+| `weekly_pct` | Percent (0–100) of the plan's seven-day window used. |
+| `weekly_reset` | When that window resets, Unix epoch seconds. |
+| `context_pct` | Percent (0–100) of the model's context window the current conversation uses. It drops to 0 when a new conversation starts. |
+| `as_of` | When the values were last updated, Unix epoch seconds. |
+
+A percentage the server hasn't seen yet is `-1`, and a time is `0`.
+
+**Where the numbers come from.** The server never polls the plan. Every
+`ask_claude` call runs `claude -p --output-format stream-json --verbose`, which
+emits a `rate_limit_event` whose `rate_limit_info.unifiedWindows` carries the
+five-hour and seven-day utilization and reset times; the final `result` event
+carries the token counts and context window. The server caches the latest values
+(in the `claude-home` volume, so they survive restarts) and serves them until the
+next call. So the numbers are only as fresh as the last question, and include use
+from your other Claude apps only as of then.
+
+`unifiedWindows` is not a documented interface and may change between Claude Code
+versions. That's why the image pins `CLAUDE_CODE_VERSION`: check `/usage.json`
+after bumping it. If the event or a field disappears, the server keeps working and
+reports `-1` and `unknown`.
+
+## Billing and limits
+
+Claude runs on your plan's usage limits, shared with your other Claude apps
+(claude.ai, Claude Code, the desktop app). Nothing is billed to API credit. Each
+voice question is one Claude Code turn; a web search makes it larger. `sonnet`
+(the default) uses the limits more slowly than `opus`. When a limit is reached,
+`ask_claude` says so and when it resets; weather and time keep working.
+
+## The lockdown
+
+The endpoint is public through Funnel, so Claude Code runs with as little as
+possible:
+
+- `--tools WebSearch --allowedTools WebSearch`: the only tool Claude has. No shell,
+  no file reads or edits, no web fetches, no subagents; those are also listed in
+  `--disallowedTools`.
+- `--restricted`: also removes command-running tools and ignores user, project and
+  local settings files. `--strict-mcp-config` loads no MCP servers;
+  `--disable-slash-commands` turns off skills and commands.
+- `--permission-mode dontAsk --permission-prompts none`: anything not allowed is
+  denied without a prompt.
+- It runs in `/srv/empty`, an empty directory it can't write to, as a non-root
+  user, with only `PATH`, `HOME`, `TZ`, `CLAUDE_CONFIG_DIR` and
+  `CLAUDE_CODE_OAUTH_TOKEN` in its environment (the bearer token isn't passed).
+- One question at a time (`Semaphore(1)`), killed after `CLAUDE_TIMEOUT_SECONDS`.
+- The container has a read-only root filesystem, no capabilities and
+  `no-new-privileges`. Its only writable places are `/tmp` (tmpfs) and the
+  `claude-home` volume. No host paths are mounted, including `~/.claude`.
+- The Claude Code binary is root-owned and can't update itself.
+
+## Setup
+
+1. **Tailnet policy.** Add a tag and allow it to use Funnel:
+
+   ```jsonc
+   "tagOwners": { "tag:aipi-claude-mcp": ["autogroup:admin"] },
+   "nodeAttrs": [ { "target": ["tag:aipi-claude-mcp"], "attr": ["funnel"] } ]
+   ```
+
+   HTTPS certificates and MagicDNS must be on for the tailnet.
+
+2. **Auth key.** In the Tailscale admin console, create an auth key tagged
+   `tag:aipi-claude-mcp` (not reusable, not ephemeral).
+
+3. **Plan token.** On any computer with Claude Code, signed in to your Pro or Max
+   account, run `claude setup-token` and copy the token it prints.
+
+4. **Configure.**
+
+   ```sh
+   cp .env.example .env
+   openssl rand -hex 32   # paste into AIPI_MCP_TOKEN
+   ```
+
+   Fill in `TS_AUTHKEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `TZ` and `DEFAULT_LOCATION`.
+
+5. **Run.** Either the released image or a local build:
+
+   ```sh
+   docker compose pull mcp && docker compose up -d   # ghcr.io image, AIPI_VERSION tag
+   docker compose up -d --build                       # or build it here
+   docker compose logs -f mcp
+   ```
+
+   The node joins as `aipi-claude-mcp` and serves
+   `https://aipi-claude-mcp.<tailnet>.ts.net/mcp`. You can remove `TS_AUTHKEY`
+   from `.env` after the first start; the node's state is kept in the
+   `tailscale-state` volume.
+
+6. **Check it.**
+
+   ```sh
+   URL=https://aipi-claude-mcp.<tailnet>.ts.net
+   curl -s $URL/healthz        # ok
+   curl -s -H "Authorization: Bearer $AIPI_MCP_TOKEN" $URL/usage.json
+   curl -s -X POST $URL/mcp \
+     -H "Authorization: Bearer $AIPI_MCP_TOKEN" \
+     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+   ```
+
+## AiPi "Add Custom MCP" form
+
+- **MCP Name:** `Claude`
+- **MCP Description:** `Ask Claude hard questions and about current events (it can search the web), check the weather or the time, or ask how much of the Claude plan is left. Returns short spoken answers.`
+- **Parameter Configuration:**
+
+  ```json
+  {
+    "mcpServers": {
+      "claude": {
+        "url": "https://aipi-claude-mcp.<tailnet>.ts.net/mcp",
+        "type": "streamable",
+        "headers": { "Authorization": "Bearer <AIPI_MCP_TOKEN>" }
+      }
+    }
+  }
+  ```
+
+## Settings
+
+All in `.env`; see `.env.example`.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | (required) | From `claude setup-token`. |
+| `AIPI_MCP_TOKEN` | (required) | At least 24 characters. |
+| `AIPI_VERSION` | `latest` | Image tag to run. |
+| `CLAUDE_MODEL` | `sonnet` | An alias (`sonnet`, `opus`, `haiku`) or a full model name. |
+| `CLAUDE_EFFORT` | Claude Code's default | `low`…`max`. Higher is smarter, slower and uses more of the plan. |
+| `CLAUDE_TIMEOUT_SECONDS` | `90` | After this, the call is killed and Claude says it took too long. |
+| `CONVERSATION_TTL_SECONDS` | `900` | Idle time before follow-ups start a new conversation. |
+| `TZ` | `UTC` | Local zone for `get_time` and spoken reset times. |
+| `DEFAULT_LOCATION` | none | Used by `get_weather` when no place is named. |
+| `WEATHER_UNITS` | `fahrenheit` | Or `celsius` (wind in km/h). |
+
+There's one conversation at a time. Follow-ups resume it with `claude --resume`
+while it's fresh; its transcript lives in the `claude-home` volume.
+
+To change the Claude Code version, build with
+`--build-arg CLAUDE_CODE_VERSION=<x.y.z>` (or edit the `Dockerfile`), then check
+`/usage.json` after a question.
+
+## Security
+
+Everything except `/healthz` requires the bearer token, and each `ask_claude` call
+spends your plan's usage, so keep the token secret and rotate it (edit `.env`,
+`docker compose up -d`) if it leaks. If the plan token leaks, revoke it from your
+Claude account settings and create a new one with `claude setup-token`.
