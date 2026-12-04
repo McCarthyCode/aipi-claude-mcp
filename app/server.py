@@ -18,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from starlette.responses import JSONResponse, PlainTextResponse
 
 import places
+from calls import run_tool, set_status
 from claude_cli import Claude
 from usage import UsageCache
 
@@ -57,16 +58,16 @@ async def ask_claude(question: str, new_conversation: bool = False) -> str:
         new_conversation: True when the user starts a new topic, so earlier questions
             are forgotten. Follow-up questions should leave this false.
     """
-    return await claude.ask(question, new_conversation)
+    return await run_tool("ask_claude", claude.ask(question, new_conversation))
 
 
-def _window_sentence(label: str, window: dict[str, Any]) -> str | None:
+def _window_sentences(label: str, window: dict[str, Any]) -> str | None:
     pct = window.get("used_pct")
     if pct is None:
         return None
-    text = f"{round(pct)} percent of the {label} limit"
+    text = f"You've used {round(pct)} percent of your {label} limit."
     when = places.spoken_time(window.get("resets_at"))
-    return f"{text}, which resets {when}" if when else text
+    return f"{text} It resets {when}." if when else text
 
 
 @mcp.tool()
@@ -76,21 +77,26 @@ async def claude_usage() -> str:
     Use it when the user asks how much Claude they have left, or when limits reset. The
     numbers come from the last real question, so they can be a little out of date.
     """
+    return await run_tool("claude_usage", _usage_reply())
+
+
+async def _usage_reply() -> str:
     parts = [
         s
         for s in (
-            _window_sentence("five-hour session", usage.window("session")),
-            _window_sentence("weekly", usage.window("weekly")),
+            _window_sentences("five-hour", usage.window("session")),
+            _window_sentences("weekly", usage.window("weekly")),
         )
         if s
     ]
     if parts:
-        text = "You've used " + ", and ".join(parts) + "."
+        text = " ".join(parts)
     else:
-        text = "I don't know the plan's usage yet; it's reported after the next question to Claude."
+        set_status("no_data")
+        text = "I don't know the plan's usage yet. It's reported after the next question to Claude."
     ctx = usage.context.get("used_pct")
     if ctx is not None and claude.session_id:
-        text += f" The current conversation is using {round(ctx)} percent of Claude's memory."
+        text += f" This conversation is using {round(ctx)} percent of Claude's memory."
     return text
 
 
@@ -102,7 +108,7 @@ async def get_weather(location: str = "") -> str:
         location: A city, optionally with state or country, such as "Chicago, IL" or
             "Paris, France". Leave empty for the default location.
     """
-    return await places.get_weather(location)
+    return await run_tool("get_weather", places.get_weather(location))
 
 
 @mcp.tool()
@@ -113,7 +119,7 @@ async def get_time(timezone: str = "") -> str:
         timezone: An IANA time zone such as "Europe/London", or a city name such as
             "Tokyo". Leave empty for the local time.
     """
-    return await places.get_time(timezone)
+    return await run_tool("get_time", places.get_time(timezone))
 
 
 class BearerAuth:

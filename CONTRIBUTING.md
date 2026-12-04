@@ -36,6 +36,7 @@ These run on every pull request; [docs/releases.md](docs/releases.md) describes 
 | Check | What it needs |
 |---|---|
 | Lint and compile the Python | `ruff check`, `ruff format --check` and `python -m compileall` clean on `app/` |
+| Test the Python | `pytest` passes on `app/tests` (`pip install -r app/requirements.txt -r app/requirements-dev.txt`, then `cd app && python -m pytest tests`) |
 | Build the image (no push) | `docker build .` succeeds |
 | Lint workflows | `actionlint` clean |
 | Check Markdown links | every link to a file in the repo, and its `#fragment`, resolves |

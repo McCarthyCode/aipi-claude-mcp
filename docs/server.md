@@ -21,7 +21,50 @@ internet with Funnel, so the AiPi's cloud console can reach it.
 | `get_weather(location="")` | Current conditions and today's high, low and chance of rain from [Open-Meteo](https://open-meteo.com/) (no key needed). Takes "Chicago, IL" or "Paris, France"; empty uses `DEFAULT_LOCATION`. |
 | `get_time(timezone="")` | The local time and date, or the time in an IANA zone ("Europe/London") or a named place ("Tokyo"). |
 
-All replies are plain sentences for text-to-speech.
+All replies are plain sentences for text-to-speech; see [Voice output](#voice-output).
+
+## Voice output
+
+The AiPi's own model rephrases each reply, and its text-to-speech engine reads the
+result aloud. Engines spell out symbols and abbreviations, run words together and
+mispronounce numbers they don't expect, so the server makes its text as easy to say
+as it can, in two places:
+
+- **At the source.** Claude's `--system-prompt` asks for short sentences with
+  contractions, no lists or markdown, numbers, dates and units written the way
+  people say them, no abbreviations or symbols, and the common English form of
+  hard names. The weather, time and usage replies are written the same way:
+  "In Chicago, Illinois, it's minus 4 degrees with overcast skies. It feels like
+  minus 12."
+- **On the way out.** Every tool reply goes through `speakable()` in
+  `app/speech.py`, which removes markdown, URLs (a bare link becomes its site, such
+  as "irs.gov"), citations and brackets; says symbols as words ("percent",
+  "degrees", "and", "plus", "equals", "about", "per", "or"); expands state and unit
+  abbreviations after a place or a number ("Chicago, Illinois", "15 miles per
+  hour"); turns ranges and negative numbers into "48 to 56" and "minus 5"; adds the
+  missing spaces after punctuation and between numbers and words; and splits
+  sentences at semicolons. It's conservative: anything that could mean two things,
+  such as `12/4`, `555-1234` or a decimal, is left alone.
+
+Times are written `3:05 p m`, with `noon` and `midnight` for 12:00, and dates as
+"Thursday, December 4".
+
+### The call log
+
+Each tool call logs one line, so a problem heard on the device can be matched to
+what the server did:
+
+```text
+INFO:aipi-claude-mcp.calls:tool=ask_claude status=ok duration_ms=6120 reply_chars=212
+```
+
+`status` is `ok` or why the reply isn't a normal answer: `timeout`, `limited`,
+`auth`, `no_result`, `claude_error`, `start_failed`, `api_key`, `empty` or
+`no_question` for `ask_claude`; `not_found`, `upstream_error`, `bad_data` or
+`no_location` for weather and time; `no_data` for `claude_usage`; or
+`exception:<type>` if the tool raised. `unspeakable` means the clean-up left
+nothing, so the reply was sent unchanged. The line never has the question, the
+answer, a place name or any token. See them with `docker compose logs mcp`.
 
 ## HTTP endpoints
 
