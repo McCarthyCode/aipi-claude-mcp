@@ -62,7 +62,8 @@ INFO:aipi-claude-mcp.calls:tool=ask_claude status=ok duration_ms=6120 reply_char
 `auth`, `no_result`, `claude_error`, `start_failed`, `api_key`, `empty` or
 `no_question` for `ask_claude`; `not_found`, `upstream_error`, `bad_data` or
 `no_location` for weather and time; `no_data` for `claude_usage`; or
-`exception:<type>` if the tool raised. The line never has the question, the
+`exception:<type>` if the tool raised. `unspeakable` means the clean-up left
+nothing, so the reply was sent unchanged. The line never has the question, the
 answer, a place name or any token. See them with `docker compose logs mcp`.
 
 ## HTTP endpoints

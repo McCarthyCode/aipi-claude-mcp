@@ -35,8 +35,13 @@ async def run_tool(tool: str, reply: Awaitable[str]) -> str:
     token = _status.set("ok")
     status, text = "exception", ""
     try:
-        text = speakable(await reply)
+        raw = await reply
+        text = speakable(raw)
         status = _status.get()
+        if not text and raw.strip():
+            # Never let the clean-up silence a real reply.
+            text = raw.strip()
+            status = f"{status}:unspeakable" if status != "ok" else "unspeakable"
         return text
     except Exception as e:
         status = f"exception:{type(e).__name__}"

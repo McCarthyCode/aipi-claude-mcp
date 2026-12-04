@@ -164,3 +164,16 @@ def test_exception_is_logged_and_raised(monkeypatch: pytest.MonkeyPatch, caplog:
     [line] = call_lines(caplog)
     assert fields(line)["status"] == "exception:RuntimeError"
     assert "Chicago" not in line
+
+
+def test_unspeakable_reply_falls_back_to_the_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    async def only_sources(location: str) -> str:
+        return "Sources:"
+
+    monkeypatch.setattr(places, "get_weather", only_sources)
+    assert asyncio.run(server.get_weather("x")) == "Sources:"
+    assert fields(call_lines(caplog)[0])["status"] == "unspeakable"

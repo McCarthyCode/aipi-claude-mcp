@@ -33,6 +33,8 @@ US_STATES = {
 }  # fmt: skip
 
 # "Hello, OK" and "Oh, HI" are not places: a state code after one of these stays as it is.
+# Also letters after a person's name; expanded only before a ZIP code.
+CREDENTIALS = {"MD", "PA"}
 NOT_PLACES = {"hello", "hi", "hey", "oh", "ok", "okay", "yes", "no", "well", "sure", "fine", "so", "and", "or", "but"}
 
 # Unit abbreviations after a number: (singular, plural).
@@ -155,7 +157,7 @@ _BULLET = re.compile(r"^\s*(?:[-*+•·▪◦]|\d{1,2}[.)])\s+")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+")
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _HR = re.compile(r"^\s*(?:[-*_]\s*){3,}$")
-_SOURCES = re.compile(r"^[#*_\s]*(?:sources?|references|citations)[*_\s]*:?[*_\s]*(.*)$", re.I)
+_SOURCES = re.compile(r"^[#*_\s]*(?:sources?|references|citations)[*_\s]*(?::[*_\s]*(.*))?$", re.I)
 
 
 def _end_sentence(line: str) -> str:
@@ -286,8 +288,45 @@ def _money_fix_zero(text: str) -> str:
     return re.sub(r"\b0 dollars and (\d+) cents", r"\1 cents", text)
 
 
-def _range_or_minus(m: re.Match[str], sentence_has_equals: bool) -> str:
-    return f"{m.group(1)} {'minus' if sentence_has_equals else 'to'} {m.group(2)}"
+_DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+_NOT_MODELS = _DAYS | {"may"} | {month.lower() for month in MONTHS.values()}
+_TIME_OR_NUM = r"\d+(?:[.:]\d+)?(?: [ap] m)?"
+_DASH = re.compile(rf"(?<![\w.,:-])([-−]?{_TIME_OR_NUM})(\s*)([–-])(\s*)([-−]?{_TIME_OR_NUM})(?![\w-]|[.,]\d)")
+_RESULT = re.compile(r"\s*(?:=|(?:is|equals|leaves|gives|makes)\b)", re.I)
+
+
+def _value(token: str) -> float | None:
+    if ":" in token or " " in token:
+        return None  # a time
+    return float(token.replace("−", "-"))
+
+
+def _dashes(sentence: str) -> str:
+    """A dash between two numbers: a range ('48 to 56'), a subtraction ('10 minus 3'),
+    or left alone when it can't be told which (a score like 3-2, a phone number like
+    555-1234, a model like Boeing 737-800)."""
+
+    def one(m: re.Match[str]) -> str:
+        left, gap1, dash, gap2, right = m.groups()
+        spaced = bool(gap1 or gap2)
+        before = sentence[: m.start()]
+        if "=" in sentence or _RESULT.match(sentence, m.end()) or (spaced and left[0] in "-−"):
+            return f"{left} minus {right}"
+        if dash == "–":
+            return f"{left} to {right}"
+        digits_left, digits_right = re.sub(r"\D", "", left), re.sub(r"\D", "", right)
+        if not spaced and len(digits_right) == 4 and len(digits_left) in (3, 5) and ":" not in left:
+            return m.group(0)  # 555-1234, ZIP+4
+        prev = re.search(r"(\S+)\s+$", before)
+        if prev and before.strip() != prev.group(1) and prev.group(1)[0].isupper():
+            if prev.group(1).rstrip(",").lower() not in _NOT_MODELS:
+                return m.group(0)  # a name with a model number: Boeing 737-800
+        lv, rv = _value(left), _value(right)
+        if lv is None or rv is None or lv < rv:
+            return f"{left} to {right}"
+        return m.group(0)
+
+    return _DASH.sub(one, sentence)
 
 
 def _slash(m: re.Match[str]) -> str:
@@ -305,7 +344,14 @@ def _state(m: re.Match[str]) -> str:
     last = place.split()[-1].lower()
     if last in NOT_PLACES or code not in US_STATES:
         return m.group(0)
+    if code in CREDENTIALS and not re.match(r"\s*\d{5}", m.string[m.end() :]):
+        return m.group(0)  # 'Jane Doe, MD' is a doctor; 'Baltimore, MD 21201' is a place
     return f"{place}, {US_STATES[code]}"
+
+
+_TEMPERATURE = re.compile(
+    r"\b(?:temp\w*|high|highs|low|lows|degrees?|feels?|warm\w*|cold\w*|hot|cool\w*|weather|forecast)\b", re.I
+)
 
 
 def _numbers(text: str) -> str:
@@ -332,34 +378,19 @@ def _numbers(text: str) -> str:
     # Temperatures: 72°F, 72 °F, 72F, -5°C, 30°.
     text = re.sub(rf"({NUM})\s?°\s?F\b", r"\1 degrees", text)
     text = re.sub(rf"({NUM})\s?°\s?C\b", r"\1 degrees Celsius", text)
-    text = re.sub(rf"({NUM})\s?F(?![\w'])", r"\1 degrees", text)
+    # A bare F only in a sentence about temperature: '50F' in a forecast, not 'Apt 5F'.
+    text = " ".join(
+        re.sub(rf"({NUM})\s?F(?![\w'])", r"\1 degrees", s) if _TEMPERATURE.search(s) else s
+        for s in re.split(r"(?<=[.!?])\s+", text)
+    )
     text = re.sub(rf"({NUM})\s?(?:°|degs?\b)", r"\1 degrees", text)
     text = text.replace("°", " degrees")
 
     # Percent: 45%, 10-20%.
     text = re.sub(r"\s?%", " percent", text)
 
-    # Ranges: 48-56, 48–56, 9-5, 3:00-5:00 p m. Not three-part numbers (dates, phone
-    # numbers) and not 555-1234 or ZIP+4, which are identifiers, not ranges.
-    def dash_range(m: re.Match[str]) -> str:
-        left, right = m.group(1), m.group(2)
-        bare_left = re.sub(r"\D", "", left)
-        if len(re.sub(r"\D", "", right)) == 4 and len(bare_left) in (3, 5) and ":" not in left:
-            return m.group(0)
-        return f"{left} to {right}"
-
-    num_or_time = r"\d+(?:[.:]\d+)?(?: [ap] m)?"
-    text = re.sub(rf"(?<![\w.,:-])({num_or_time})[–-]({num_or_time})(?![\w-]|[.,]\d)", dash_range, text)
-    text = re.sub(rf"(?<![\w.,:-])({num_or_time})\s+–\s+({num_or_time})(?![\w-]|[.,]\d)", r"\1 to \2", text)
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    text = " ".join(
-        re.sub(
-            rf"(?<![\w.,:-])({NUM})\s+-\s+({NUM})(?![\w-])",
-            lambda m, eq=("=" in s): _range_or_minus(m, eq),
-            s,
-        )
-        for s in sentences
-    )
+    # Ranges and subtraction: 48-56, 48–56, 9-5, 3:00-5:00 p m, -5-10, 10 - 3 = 7.
+    text = " ".join(_dashes(sentence) for sentence in re.split(r"(?<=[.!?])\s+", text))
 
     # Negative numbers: -5, −5 (Unicode minus).
     text = re.sub(rf"(?<![\w)\].,:/-])[-−]({NUM})", r"minus \1", text)
@@ -369,7 +400,9 @@ def _numbers(text: str) -> str:
     text = re.sub(rf"({NUM})\s?({unit_names})(?![\w/])(?:\.(?=\s+(?-i:[a-z])))?", _unit, text, flags=re.I)
 
     # Multiplication and powers: 3x4, 2x faster, 2^10.
+    text = re.sub(r"(\d)x(?=\d)", r"\1 by ", text)  # 4x4, 1920x1080
     text = re.sub(r"(\d)\s?[x×*]\s?(?=\d)", r"\1 times ", text)
+    text = re.sub(r"(\d)'\s?(\d{1,2})(?:\"|''|″)", r"\1 feet \2", text)  # 5'10"
     text = re.sub(r"(\d)x\b", r"\1 times", text)
     text = re.sub(r"(\d)\s?\^\s?(\d+)", r"\1 to the power of \2", text)
     text = re.sub(r"(\d)½", r"\1 and a half", text)
@@ -440,7 +473,7 @@ def _fold_accents(text: str) -> str:
 def _tidy(text: str) -> str:
     text = re.sub(r"(?<=[A-Za-z])–(?=[A-Za-z])", " to ", text)  # Monday–Friday
     text = re.sub(r"[–—]", ", ", text)  # dashes left over (not ranges) are pauses
-    text = re.sub(r"\s+-\s+", ", ", text)
+    text = re.sub(r"(?<!\d)\s+-\s+|\s+-\s+(?!\d)", ", ", text)  # a dash between words is a pause
     text = re.sub(r"\.{3,}|…", ", ", text)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
@@ -456,8 +489,8 @@ def _tidy(text: str) -> str:
     text = re.sub(r":(?=[A-Za-z])", ": ", text)
     text = re.sub(r"(?<![\s.][A-Za-z])\.(?=[A-Z][a-z])", ". ", text)
     # A space between numbers and words: '5minutes', 'covid19'. Not ordinals (4th),
-    # decades (1990s) or names like 3D, 4K, MP3 and B12.
-    text = re.sub(r"(\d)(?!(?:st|nd|rd|th)s?\b)([A-Za-z]{3,})", r"\1 \2", text)
+    # decades (1990s) or names like 3D, 4K, MP3, B12 and the 49ers.
+    text = re.sub(r"(\d)(?!(?:st|nd|rd|th)s?\b)([A-Za-z]{4,})", r"\1 \2", text)
     text = re.sub(r"\b([A-Za-z]{3,})(\d)", r"\1 \2", text)
     text = re.sub(r"\s+", " ", text).strip()
     text = re.sub(r"^[,.;:!?\s]+", "", text)
