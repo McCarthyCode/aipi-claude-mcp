@@ -8,7 +8,7 @@ what to check", looks at the commit; a check whose files don't exist yet is skip
 and a skipped job reports as passing.
 
 - **Lint and compile the Python** (when `app/**/*.py` exists): `ruff check`,
-  `ruff format --check` and `python -m compileall` on `app/`, with Python 3.13 (the
+  `ruff format --check` and `python -m compileall` on `app/`, with Python 3.15 (the
   image's) and a pinned ruff.
 - **Build the image (no push)** (when `Dockerfile` exists): `docker build` for
   linux/amd64 with Buildx. Nothing is pushed.

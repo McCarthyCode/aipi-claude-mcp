@@ -8,7 +8,7 @@ Pro plan through headless Claude Code, and also tell the time and weather.
 [![Latest release](https://img.shields.io/github/v/release/McCarthyCode/aipi-claude-mcp?sort=semver)](https://github.com/McCarthyCode/aipi-claude-mcp/releases/latest)
 [![License](https://img.shields.io/github/license/McCarthyCode/aipi-claude-mcp)](LICENSE.txt)
 [![GHCR image](https://img.shields.io/badge/ghcr.io-mccarthycode%2Faipi--claude--mcp-blue?logo=docker)](https://github.com/McCarthyCode/aipi-claude-mcp/pkgs/container/aipi-claude-mcp)
-[![Python](https://img.shields.io/badge/python-3.13-blue?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.15-blue?logo=python&logoColor=white)](https://www.python.org/downloads/)
 
 ## What it is
 
