@@ -42,6 +42,12 @@ These run on every pull request; [docs/releases.md](docs/releases.md) describes 
 | Exactly one release label | see above; passes for docs-only pull requests |
 | Runbook for this PR | see above |
 
+One more workflow, **Policy check**, checks once a month that Anthropic's published
+pages still say what our plans-and-terms docs rely on. It's advisory, not a required
+check; a failure means a policy page changed, not that your change broke something.
+See [docs/policy-check.md](docs/policy-check.md), which also says how to update its
+manifest.
+
 To run them locally:
 
 ```sh

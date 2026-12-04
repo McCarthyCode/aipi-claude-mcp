@@ -1,0 +1,67 @@
+{
+  "about": "Phrases from Anthropic's published pages that this project's docs rely on. The Policy check workflow (.github/workflows/policy-check.yml) checks each one is still on its page; see docs/policy-check.md. Quote short, exact phrases; matching ignores case, whitespace, curly quotes, dash kinds and Markdown syntax.",
+  "checked": "2026-12-04",
+  "sources": [
+    {
+      "name": "Claude Code docs: Set up Claude Code",
+      "url": "https://code.claude.com/docs/en/setup.md",
+      "supports": "docs/server.md, \"Plans and terms\" (Which plans)",
+      "claim": "Claude Code needs a Pro, Max, Ultra, Team or Enterprise plan; Free doesn't include it.",
+      "phrases": [
+        "Claude Code requires a Pro, Max, Ultra, Team, Enterprise, or Console account",
+        "The free claude.ai plan does not include Claude Code access"
+      ]
+    },
+    {
+      "name": "Claude Code docs: Authentication",
+      "url": "https://code.claude.com/docs/en/authentication.md",
+      "supports": "docs/server.md, \"Plans and terms\" (Which plans) and \"Setup\" step 3",
+      "claim": "claude setup-token makes a long-lived token for scripts and CI that uses the subscription and needs a paid plan.",
+      "phrases": [
+        "Generate a long-lived token",
+        "For CI pipelines, scripts, or other environments where interactive browser login isn't available",
+        "This token authenticates with your Claude subscription and requires a Pro, Max, Ultra, Team, or Enterprise plan"
+      ]
+    },
+    {
+      "name": "Help Center: Use Claude Code with your Pro, Max, or Ultra plan",
+      "url": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan",
+      "supports": "docs/server.md, \"Plans and terms\" (Shared limits) and \"/usage.json\"",
+      "claim": "Claude Code shares usage limits with claude.ai; which plans have five-hour and weekly limits.",
+      "phrases": [
+        "these limits are shared across Claude and Claude Code",
+        "Pro and Max plans have a five-hour session limit and a weekly limit",
+        "verified Ultra accounts don't have a five-hour session limit",
+        "Max and Ultra plans also have a separate weekly limit"
+      ]
+    },
+    {
+      "name": "Help Center: Use Claude Code with your Team or Enterprise plan",
+      "url": "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan",
+      "supports": "docs/server.md, \"Plans and terms\" (Shared limits)",
+      "claim": "Team and Enterprise limits depend on the organization's plan, so some usage fields may be unknown.",
+      "phrases": [
+        "there are no per-seat usage limits"
+      ]
+    },
+    {
+      "name": "Consumer Terms of Service",
+      "url": "https://www.anthropic.com/legal/consumer-terms",
+      "supports": "docs/server.md, \"Plans and terms\" (One person's own use)",
+      "claim": "Don't share account credentials or make the account available to anyone else.",
+      "phrases": [
+        "you may not share your account login information, Anthropic API key, or account credentials with anyone else",
+        "You also may not make your account available to anyone else"
+      ]
+    },
+    {
+      "name": "Usage Policy",
+      "url": "https://www.anthropic.com/legal/aup",
+      "supports": "docs/server.md, \"Plans and terms\" (One person's own use)",
+      "claim": "No services that route other people's requests through consumer subscriptions.",
+      "phrases": [
+        "services that route requests through consumer subscriptions"
+      ]
+    }
+  ]
+}

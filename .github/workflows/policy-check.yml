@@ -1,0 +1,133 @@
+# Checks that Anthropic's published pages still say what docs/server.md
+# ("Plans and terms") relies on: each phrase in .github/policy-claims.json must
+# still be on its page. See docs/policy-check.md.
+#
+# Advisory: not a required check. A failure means "re-read the policies and
+# update docs/server.md and the manifest", not that the code is broken.
+#
+# Once a month is enough. A real run that passes on main, on the schedule or by
+# hand records the month in the Actions cache (key policy-check-YYYY-MM); later
+# runs that month find it and stop in seconds. Three things run it anyway: the
+# "force" input, a change to what's checked (the manifest, the script, this
+# workflow or docs/server.md), and a month with no passing run yet.
+#
+# Read-only and keyless: it fetches public pages over HTTPS, never calls a
+# Claude or Anthropic API, and uses no secret.
+name: Policy check
+
+on:
+  schedule:
+    # 07:17 UTC on the 1st of each month (off the hour, when runners are busy).
+    - cron: "17 7 1 * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Check even if this month already passed
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+# One check per ref at a time; on a PR only the newest push matters.
+concurrency:
+  group: policy-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  policy:
+    name: Check policy claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      EVENT: ${{ github.event_name }}
+      FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A PR's merge commit and its first parent (main), or a push's range
+          # (full history: "before" may be several commits back). The string '0'
+          # because a number 0 is falsy in an expression and would fall through to 2.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+
+      - name: Decide whether to check
+        id: plan
+        run: |
+          set -euo pipefail
+          month=$(date -u +%Y-%m)
+          echo "month=$month" >> "$GITHUB_OUTPUT"
+
+          # Files whose change changes what's checked, so a run is never skipped.
+          watched='^(\.github/policy-claims\.json|\.github/scripts/check_policies\.py|\.github/workflows/policy-check\.yml|docs/server\.md)$'
+          relevant=false
+          case "$EVENT" in
+            pull_request)
+              # The checkout is the PR's merge commit: its diff from its first
+              # parent is exactly the PR's changes.
+              changed=$(git diff --name-only HEAD^1 HEAD) ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                changed=$(git ls-files)   # no usable "before": treat as all new
+              else
+                changed=$(git diff --name-only "$BEFORE" HEAD)
+              fi ;;
+            *)
+              changed="" ;;
+          esac
+          if grep -Eq "$watched" <<<"$changed"; then
+            relevant=true
+          fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          echo "Month $month; event $EVENT; force ${FORCE}; watched files changed: $relevant"
+
+      # The memo: lookup-only, so nothing is downloaded. Caches saved on main
+      # are visible to every branch and PR.
+      - name: Look for this month's memo
+        id: memo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: policy-check-${{ steps.plan.outputs.month }}
+          path: .policy-check-memo
+          lookup-only: true
+
+      - name: Already checked this month
+        if: steps.memo.outputs.cache-hit == 'true' && env.FORCE != 'true' && steps.plan.outputs.relevant != 'true'
+        env:
+          MONTH: ${{ steps.plan.outputs.month }}
+        run: |
+          echo "Policy check: already checked in $MONTH; nothing to do."
+          echo "Policy check: already checked in $MONTH; nothing to do. Run it by hand with **force** to check again." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the policy pages
+        if: steps.memo.outputs.cache-hit != 'true' || env.FORCE == 'true' || steps.plan.outputs.relevant == 'true'
+        run: python3 .github/scripts/check_policies.py
+
+      # Only after a passing real run, and only from main, the schedule or a
+      # manual run, so a PR's own run never marks the month done. A month
+      # that's already recorded isn't saved again.
+      - name: Write the memo
+        if: >-
+          success() && steps.memo.outputs.cache-hit != 'true'
+          && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+              || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        env:
+          MONTH: ${{ steps.plan.outputs.month }}
+        run: |
+          mkdir -p .policy-check-memo
+          echo "$MONTH passed at $(date -u +%Y-%m-%dT%H:%M:%SZ) in run $GITHUB_RUN_ID" > .policy-check-memo/passed
+      - name: Save this month's memo
+        if: >-
+          success() && steps.memo.outputs.cache-hit != 'true'
+          && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+              || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: policy-check-${{ steps.plan.outputs.month }}
+          path: .policy-check-memo

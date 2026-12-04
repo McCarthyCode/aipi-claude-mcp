@@ -37,6 +37,10 @@ only on the events it cares about:
   so it needs no checkout and its token has only `pull-requests: read`. Dependabot's
   pull requests are exempt.
 
+A last workflow, **Policy check** (`.github/workflows/policy-check.yml`), checks once
+a month that the pages of Anthropic's that our docs cite still say what we rely on.
+It's advisory and not meant to be required; see [policy-check.md](policy-check.md).
+
 All of them fail red but only block a merge if they're required in `main`'s branch
 protection (see "Repository settings").
 
