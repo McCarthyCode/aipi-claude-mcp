@@ -138,6 +138,11 @@ possible:
   `no-new-privileges`. Its only writable places are `/tmp` (tmpfs) and the
   `claude-home` volume. No host paths are mounted, including `~/.claude`.
 - The Claude Code binary is root-owned and can't update itself.
+- **Never an API key.** Claude Code prefers `ANTHROPIC_API_KEY` over the
+  subscription token and would bill the API, so the server refuses to start if
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, never passes either to
+  Claude Code, and stops a call if Claude Code reports any API key as its
+  credential source.
 
 ## Setup
 

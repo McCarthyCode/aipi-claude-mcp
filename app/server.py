@@ -145,6 +145,8 @@ async def usage_json(_request: Any) -> JSONResponse:
 def main() -> None:
     if len(TOKEN) < 24:
         raise SystemExit("Set AIPI_MCP_TOKEN to a random string of at least 24 characters.")
+    if any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")):
+        raise SystemExit("This server never uses an API key. Remove ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN.")
     if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
         raise SystemExit("Set CLAUDE_CODE_OAUTH_TOKEN (create one with `claude setup-token`).")
     uvicorn.run(BearerAuth(build_app(), TOKEN), host="0.0.0.0", port=PORT, proxy_headers=True)

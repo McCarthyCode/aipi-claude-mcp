@@ -35,6 +35,10 @@ DENIED_TOOLS = "Bash,BashOutput,KillShell,Edit,MultiEdit,Write,NotebookEdit,Read
 
 # Passed through to Claude Code; nothing else from the server's environment is.
 PASSTHROUGH_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "HOME", "PATH", "TZ")
+# This project never uses an API key: Claude Code would prefer one over the
+# subscription token and bill the API. They are never passed, and removed again
+# below in case PASSTHROUGH_ENV ever grows.
+API_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 VOICE_STYLE = """\
 You are answering on behalf of a small voice assistant. Your reply is read aloud by \
@@ -51,6 +55,7 @@ them, say you can't."""
 TIMEOUT_REPLY = "Sorry, that one took too long. Try asking it a simpler way."
 UNREACHABLE_REPLY = "I couldn't reach Claude just now. Please try again in a moment."
 EMPTY_REPLY = "I don't have an answer for that."
+API_KEY_REPLY = "Claude is set up with an API key, which this server never uses. The server needs fixing."
 AUTH_REPLY = "Claude's sign-in token isn't working. The server needs a new one from claude setup-token."
 
 
@@ -94,6 +99,8 @@ def build_env() -> dict[str, str]:
         DISABLE_TELEMETRY="1",
         DISABLE_ERROR_REPORTING="1",
     )
+    for key in API_CREDENTIAL_ENV:
+        env.pop(key, None)
     return env
 
 
@@ -205,7 +212,13 @@ class Claude:
             if not isinstance(event, dict):
                 continue
             kind = event.get("type")
-            if kind == "rate_limit_event":
+            if kind == "system" and event.get("subtype") == "init":
+                source = event.get("apiKeySource")
+                if source not in (None, "none"):
+                    # Stop before any request is made: it would be billed to the API.
+                    log.error("Claude Code found an API key (%s); refusing to use it", source)
+                    return Outcome(API_KEY_REPLY)
+            elif kind == "rate_limit_event":
                 self.usage.record_rate_limit(event)
                 info = event.get("rate_limit_info")
                 rejected = rejected or (isinstance(info, dict) and info.get("status") == "rejected")
