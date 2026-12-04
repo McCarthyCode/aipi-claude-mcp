@@ -1,0 +1,202 @@
+# Publishes a versioned GitHub release for every push to main, then the
+# matching container image. See docs/releases.md ("Releases").
+#
+# The version is the latest vX.Y.Z tag with one part bumped. Every PR carries one
+# of "release:patch", "release:minor" or "release:major" (release-label.yml checks
+# this); a push with no labelled PR behind it is a patch.
+# The highest label across every PR merged since the latest tag wins, so a
+# label still counts when its own run was skipped.
+# The release notes are GitHub's generated notes since the previous tag.
+#
+# The image job lives in this workflow, not in one triggered by the release:
+# a release created with the workflow's own token doesn't start other workflows.
+# It's skipped while the repo has no Dockerfile.
+#
+# The release job writes only a tag and a release, and the image job only the
+# package, each with the workflow's own token. Neither pushes commits, merges
+# or comments.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the version to bump ("auto" reads the labels of the PRs merged since the latest tag)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions: {}
+
+# One release at a time, in push order, so two pushes never claim the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and publish a release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write       # create the tag and the release
+      pull-requests: read   # read the merged PRs' labels
+    outputs:
+      # Empty when nothing was released (this commit is already tagged).
+      version: ${{ steps.publish.outputs.version }}
+      # "true" when the released commit has a Dockerfile to build.
+      image: ${{ steps.dockerfile.outputs.image }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      BUMP_INPUT: ${{ inputs.bump || 'auto' }}
+    steps:
+      # Only to see whether there's a Dockerfile; nothing from it runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check for a Dockerfile
+        id: dockerfile
+        run: echo "image=${{ hashFiles('Dockerfile') != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Work out the version and publish
+        id: publish
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit  # so a failed gh call inside $(...) fails the run
+
+          # Latest release tag. Only strict vX.Y.Z (no leading zeros) counts;
+          # other tags are ignored.
+          part='(0|[1-9][0-9]*)'
+          latest=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed 's#^refs/tags/##' | { grep -E "^v$part\.$part\.$part\$" || true; } \
+            | sort -V | tail -n 1)
+
+          if [ -n "$latest" ]; then
+            # Release only commits that come after the latest tag. "identical"
+            # means this commit is already released (for example, a re-run), and
+            # "behind" means a newer commit already is (an old run finishing late).
+            # "diverged" means the latest tag isn't on main's history, which
+            # would block every release, so it fails the run.
+            status=$(gh api "repos/$GH_REPO/compare/$latest...$SHA" --jq .status)
+            case $status in
+              ahead) ;;
+              identical|behind)
+                echo "::notice::$SHA is $status relative to $latest; nothing to release."
+                exit 0 ;;
+              *)
+                echo "::error::$SHA is $status relative to $latest. The latest vX.Y.Z tag isn't an ancestor of main; move or delete it, then re-run."
+                exit 1 ;;
+            esac
+          fi
+
+          bump=$BUMP_INPUT
+          prs=""
+          if [ "$bump" = auto ]; then
+            # Every commit since the latest tag, so a PR whose own run was
+            # skipped (see the concurrency note above) still counts.
+            if [ -n "$latest" ]; then
+              commits=$(gh api --paginate "repos/$GH_REPO/compare/$latest...$SHA?per_page=100" \
+                --jq '.commits[].sha')
+            else
+              commits=$SHA
+            fi
+            # "<number> <labels>" for each merged PR those commits belong to.
+            merged=$(for c in $commits; do
+              gh api "repos/$GH_REPO/commits/$c/pulls" \
+                --jq '.[] | select(.merged_at != null and .base.ref == "main") | "\(.number) \([.labels[].name] | join(","))"'
+            done | sort -un)
+
+            bump="patch"
+            while read -r number labels; do
+              [ -n "$number" ] || continue
+              prs="$prs #$number"
+              case ",$labels," in
+                *,release:major,*) bump="major" ;;
+                *,release:minor,*) [ "$bump" = major ] || bump="minor" ;;
+                *,release:patch,*) ;;  # already the floor
+              esac
+            done <<<"$merged"
+          fi
+
+          IFS=. read -r major minor patch <<<"${latest#v}"
+          major=${major:-0} minor=${minor:-0} patch=${patch:-0}
+          case $bump in
+            major) next="v$((major + 1)).0.0" ;;
+            minor) next="v$major.$((minor + 1)).0" ;;
+            patch) next="v$major.$minor.$((patch + 1))" ;;
+          esac
+
+          args=(--target "$SHA" --title "$next" --generate-notes --latest)
+          if [ -n "$latest" ]; then
+            args+=(--notes-start-tag "$latest")
+          fi
+          gh release create "$next" "${args[@]}"
+          echo "version=${next#v}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Released $next"
+            echo
+            echo "- Commit: \`$SHA\`"
+            echo "- Previous: ${latest:-none}"
+            echo "- Bump: $bump${prs:+ (PRs:$prs)}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Build and push the image
+    needs: release
+    if: needs.release.outputs.version != '' && needs.release.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read    # check out the released commit
+      packages: write   # push to ghcr.io
+    env:
+      IMAGE: ghcr.io/mccarthycode/aipi-claude-mcp
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Work out the tags
+        id: tags
+        run: |
+          set -euo pipefail
+          # 1.2.3 -> 1.2.3, 1.2 and latest. Releases only move forward on main,
+          # so the newest one is always "latest".
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$VERSION"
+            echo "$IMAGE:${VERSION%.*}"
+            echo "$IMAGE:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
+      - name: Summary
+        run: |
+          {
+            echo "### Pushed $IMAGE:$VERSION"
+            echo
+            echo "Tags: \`$VERSION\`, \`${VERSION%.*}\`, \`latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
