@@ -35,7 +35,7 @@ These run on every pull request; [docs/releases.md](docs/releases.md) describes 
 
 | Check | What it needs |
 |---|---|
-| Lint and compile the Python | `ruff check`, `ruff format --check` and `python -m compileall` clean on `app/` |
+| Lint and compile the Python | `ruff check`, `ruff format --check` and `python -m compileall` clean on `app/` and `.github/scripts/` |
 | Build the image (no push) | `docker build .` succeeds |
 | Lint workflows | `actionlint` clean |
 | Check Markdown links | every link to a file in the repo, and its `#fragment`, resolves |
@@ -51,7 +51,7 @@ manifest.
 To run them locally:
 
 ```sh
-ruff check app && ruff format --check app && python -m compileall -q app
+ruff check app .github/scripts && ruff format --check app .github/scripts && python -m compileall -q app .github/scripts
 docker build .
 docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
 docker run --rm -v "$PWD:/input" -w /input lycheeverse/lychee:0.24.2 --offline --include-fragments './**/*.md'

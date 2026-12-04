@@ -39,9 +39,9 @@
       "name": "Help Center: Use Claude Code with your Team or Enterprise plan",
       "url": "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan",
       "supports": "docs/server.md, \"Plans and terms\" (Shared limits)",
-      "claim": "Team and Enterprise limits depend on the organization's plan, so some usage fields may be unknown.",
+      "claim": "Usage-based Enterprise plans have no per-seat usage limits, so a plan may report no five-hour or weekly limit.",
       "phrases": [
-        "there are no per-seat usage limits"
+        "on a usage-based Enterprise plan (including self-serve Enterprise), there are no per-seat usage limits"
       ]
     },
     {

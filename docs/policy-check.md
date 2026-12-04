@@ -31,13 +31,17 @@ subscriptions.
 `.github/scripts/check_policies.py` (Python standard library only) fetches each page
 over HTTPS with a descriptive User-Agent, a 30-second timeout and three attempts,
 reduces it to text, and checks each phrase is in it. Matching ignores case,
-whitespace, curly versus straight quotes, dash kinds and Markdown syntax, so a
+whitespace (including a space before closing or after opening punctuation),
+curly versus straight quotes, dash kinds, inline markup such as bold or links,
+and Markdown syntax, so a phrase copied from the page in a browser matches and a
 reformatted page still matches; any change of words doesn't. It writes a table of
 every phrase (found or missing) to the run's summary and exits non-zero if a phrase
 is missing or a page couldn't be fetched. The summary reports those separately: a
 fetch failure isn't a policy change, so re-run later, or fix the URL if the page
-moved. A URL that now redirects somewhere else is a notice, not a failure, and the
-summary lists the new URL to use.
+moved. A page where none of its phrases match (when it has more than one) is listed
+too: that's more often a bot challenge, an empty page or a site rewrite than a
+policy change, so open it before changing docs. A URL that now redirects somewhere
+else is a notice, not a failure, and the summary lists the new URL to use.
 
 It fetches only those public pages. It never calls a Claude or Anthropic API and
 uses no key or token.
@@ -51,8 +55,8 @@ uses no key or token.
   this month already passed.
 
 The month is recorded in the Actions cache (key `policy-check-YYYY-MM`) after a
-passing check on `main`, on the schedule or by hand. A pull request's run never
-records it. Later runs that month find the key and skip the check, except when:
+passing check on `main`: the scheduled run, a push, or a run by hand on `main`. A
+pull request's run, or a run by hand on another branch, never records it. Later runs that month find the key and skip the check, except when:
 
 - **force** is ticked, or
 - the change touches what's checked: `.github/policy-claims.json`,
@@ -61,6 +65,10 @@ records it. Later runs that month find the key and skip the check, except when:
 
 To check again in the same month without force, delete the month's cache entry
 (Actions → Caches).
+
+GitHub evicts cache entries that go unused for 7 days, so the record can vanish
+mid-month. The next run then checks for real and records the month again; that's
+safe, just not a skip.
 
 ## Run it locally
 

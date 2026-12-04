@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
 import json
 import os
 import re
@@ -39,10 +40,18 @@ MAX_BYTES = 8 * 1024 * 1024
 
 # Elements whose content is never page text.
 SKIP_TAGS = {"script", "style", "noscript", "template", "svg", "head"}
+# Inline elements sit inside a run of text ("<b>plan</b>, there"), so they don't
+# separate words. Every other tag does, and becomes a space.
+INLINE_TAGS = {
+    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i",
+    "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup",
+    "time", "u", "var", "wbr",
+}  # fmt: skip
 
 
 class _TextExtractor(HTMLParser):
-    """Collects the visible text of an HTML page, one space between elements."""
+    """Collects the visible text of an HTML page, with a space wherever a
+    block-level tag starts or ends."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -52,15 +61,19 @@ class _TextExtractor(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list) -> None:
         if tag in SKIP_TAGS:
             self.skip_depth += 1
-        self.parts.append(" ")
+        self._separate(tag)
 
     def handle_startendtag(self, tag: str, attrs: list) -> None:
-        self.parts.append(" ")
+        self._separate(tag)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in SKIP_TAGS and self.skip_depth:
             self.skip_depth -= 1
-        self.parts.append(" ")
+        self._separate(tag)
+
+    def _separate(self, tag: str) -> None:
+        if tag not in INLINE_TAGS:
+            self.parts.append(" ")
 
     def handle_data(self, data: str) -> None:
         if not self.skip_depth:
@@ -107,9 +120,13 @@ _PUNCTUATION = str.maketrans(
 
 def normalize(text: str) -> str:
     """Folds the differences that don't change meaning: compatibility forms,
-    curly quotes, dash kinds, whitespace and case."""
+    curly quotes, dash kinds, whitespace (including any before closing or after
+    opening punctuation, which markup can leave) and case."""
     text = unicodedata.normalize("NFKC", text).translate(_PUNCTUATION)
-    return re.sub(r"\s+", " ", text).strip().casefold()
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r" ([,.;:!?)\]])", r"\1", text)
+    text = re.sub(r"([(\[]) ", r"\1", text)
+    return text.strip().casefold()
 
 
 class FetchError(Exception):
@@ -122,7 +139,8 @@ class ManifestError(Exception):
 
 def fetch(url: str) -> tuple[str, str]:
     """Returns the page's normalized text and its URL after redirects. Retries
-    timeouts, connection errors, 429 and 5xx; any other HTTP error fails at once."""
+    timeouts, connection and read errors, 429 and 5xx; any other HTTP error, or
+    a body that can't be decoded, fails at once."""
     request = urllib.request.Request(
         url,
         headers={
@@ -137,10 +155,18 @@ def fetch(url: str) -> tuple[str, str]:
                 body = response.read(MAX_BYTES + 1)
                 if len(body) > MAX_BYTES:
                     raise FetchError(f"larger than {MAX_BYTES} bytes")
+                # read(n) returns a cut-off body without complaint; compare it
+                # with the length the server announced, and retry if it's short.
+                expected = response.headers.get("Content-Length", "")
+                if expected.isdigit() and len(body) < int(expected):
+                    raise http.client.IncompleteRead(body, int(expected) - len(body))
                 charset = response.headers.get_content_charset() or "utf-8"
                 content_type = response.headers.get_content_type()
                 final_url = response.geturl()
-            raw = body.decode(charset, errors="replace")
+            try:
+                raw = body.decode(charset, errors="replace")
+            except LookupError:  # an encoding Python doesn't know
+                raise FetchError(f"unknown charset {charset!r}") from None
             if content_type == "text/html":
                 text = html_to_text(raw)
             else:
@@ -150,8 +176,12 @@ def fetch(url: str) -> tuple[str, str]:
             last_error = f"HTTP {error.code}"
             if error.code != 429 and error.code < 500:
                 break
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            last_error = str(getattr(error, "reason", error))
+        except urllib.error.URLError as error:
+            last_error = str(error.reason)
+        # Timeouts, resets and other socket errors, and a truncated or malformed
+        # response (http.client.IncompleteRead and friends).
+        except (OSError, http.client.HTTPException) as error:
+            last_error = f"{type(error).__name__}: {error}"
         if attempt < ATTEMPTS:
             time.sleep(5 * attempt)
     raise FetchError(f"{last_error} after {attempt} attempt(s)")
@@ -194,6 +224,7 @@ def check(sources: list[dict]) -> tuple[list[str], int, int]:
     rows: list[str] = []
     fetch_failures: list[str] = []
     redirects: list[str] = []
+    unrecognized: list[str] = []
     missing = 0
     for source in sources:
         name, url = source["name"], source["url"]
@@ -213,8 +244,10 @@ def check(sources: list[dict]) -> tuple[list[str], int, int]:
                 f"::notice title=Policy check: URL redirects::{url} now redirects to"
                 f" {final_url}. Update the manifest and {source['supports']} to the new URL."
             )
+        found_here = 0
         for phrase in source["phrases"]:
             if normalize(phrase) in text:
+                found_here += 1
                 status = "found"
             else:
                 status = "**missing**"
@@ -226,6 +259,10 @@ def check(sources: list[dict]) -> tuple[list[str], int, int]:
             rows.append(
                 f"| [{_cell(name)}]({final_url}) | {_cell(phrase)} | {status} |"
             )
+        if not found_here and len(source["phrases"]) > 1:
+            # Every phrase gone at once is more often a bot challenge, an empty
+            # page shell or a rewrite than a policy change: worth a look first.
+            unrecognized.append(f"| [{_cell(name)}]({final_url}) | {len(text)} |")
 
     lines = ["## Policy check", ""]
     if not missing and not fetch_failures:
@@ -250,6 +287,21 @@ def check(sources: list[dict]) -> tuple[list[str], int, int]:
             "| Source | Error |",
             "|---|---|",
             *fetch_failures,
+        ]
+    if unrecognized:
+        lines += [
+            "",
+            "### Pages with no phrase found",
+            "",
+            (
+                "None of these pages' phrases matched. Before changing docs, open the"
+                " page: it may have been blocked, served without its text, or"
+                " rewritten. Use `--dump <url>` to see what the script got."
+            ),
+            "",
+            "| Source | Characters of text |",
+            "|---|---|",
+            *unrecognized,
         ]
     if redirects:
         lines += [

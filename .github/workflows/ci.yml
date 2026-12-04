@@ -38,7 +38,7 @@ jobs:
         id: found
         run: |
           {
-            echo "python=${{ hashFiles('app/**/*.py') != '' }}"
+            echo "python=${{ hashFiles('app/**/*.py', '.github/scripts/**/*.py') != '' }}"
             echo "docker=${{ hashFiles('Dockerfile') != '' }}"
             echo "markdown=${{ hashFiles('**/*.md') != '' }}"
           } >> "$GITHUB_OUTPUT"
@@ -63,14 +63,38 @@ jobs:
           python-version: "3.15"
       - name: Install ruff
         run: pip install "ruff==${RUFF_VERSION}"
+      # The server's code (app/) and the workflows' scripts (.github/scripts/),
+      # whichever have Python files; a missing path would fail ruff.
+      - name: Find the Python
+        id: dirs
+        run: |
+          dirs=()
+          for dir in app .github/scripts; do
+            if [ -d "$dir" ] && find "$dir" -name '*.py' -print -quit | grep -q .; then
+              dirs+=("$dir")
+            fi
+          done
+          echo "dirs=${dirs[*]}" >> "$GITHUB_OUTPUT"
       - name: Lint
-        run: ruff check --output-format=github app
+        env:
+          DIRS: ${{ steps.dirs.outputs.dirs }}
+        run: |
+          read -ra dirs <<<"$DIRS"
+          ruff check --output-format=github "${dirs[@]}"
       - name: Format
-        run: ruff format --check --diff app
+        env:
+          DIRS: ${{ steps.dirs.outputs.dirs }}
+        run: |
+          read -ra dirs <<<"$DIRS"
+          ruff format --check --diff "${dirs[@]}"
       # Byte-compiles every file, so a syntax error fails here even in code the
       # linter skips.
       - name: Compile
-        run: python -m compileall -q app
+        env:
+          DIRS: ${{ steps.dirs.outputs.dirs }}
+        run: |
+          read -ra dirs <<<"$DIRS"
+          python -m compileall -q "${dirs[@]}"
 
   docker:
     name: Build the image (no push)

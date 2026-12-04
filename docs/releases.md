@@ -7,8 +7,9 @@ and on demand. Each job has a read-only token and no secrets. A first job, "Find
 what to check", looks at the commit; a check whose files don't exist yet is skipped,
 and a skipped job reports as passing.
 
-- **Lint and compile the Python** (when `app/**/*.py` exists): `ruff check`,
-  `ruff format --check` and `python -m compileall` on `app/`, with Python 3.15 (the
+- **Lint and compile the Python** (when `app/**/*.py` or `.github/scripts/**/*.py`
+  exists): `ruff check`, `ruff format --check` and `python -m compileall` on
+  whichever of `app/` and `.github/scripts/` has Python, with Python 3.15 (the
   image's) and a pinned ruff.
 - **Build the image (no push)** (when `Dockerfile` exists): `docker build` for
   linux/amd64 with Buildx. Nothing is pushed.

@@ -5,9 +5,9 @@
 # Advisory: not a required check. A failure means "re-read the policies and
 # update docs/server.md and the manifest", not that the code is broken.
 #
-# Once a month is enough. A real run that passes on main, on the schedule or by
-# hand records the month in the Actions cache (key policy-check-YYYY-MM); later
-# runs that month find it and stop in seconds. Three things run it anyway: the
+# Once a month is enough. A real run that passes on main (the schedule, a push,
+# or by hand on main) records the month in the Actions cache (key
+# policy-check-YYYY-MM); later runs that month find it and stop in seconds. Three things run it anyway: the
 # "force" input, a change to what's checked (the manifest, the script, this
 # workflow or docs/server.md), and a month with no passing run yet.
 #
@@ -109,14 +109,15 @@ jobs:
         if: steps.memo.outputs.cache-hit != 'true' || env.FORCE == 'true' || steps.plan.outputs.relevant == 'true'
         run: python3 .github/scripts/check_policies.py
 
-      # Only after a passing real run, and only from main, the schedule or a
-      # manual run, so a PR's own run never marks the month done. A month
-      # that's already recorded isn't saved again.
+      # Only after a passing real run on main (scheduled runs always are), so a
+      # PR's or another branch's run never marks the month done. A month that's
+      # already recorded isn't saved again.
       - name: Write the memo
         if: >-
           success() && steps.memo.outputs.cache-hit != 'true'
+          && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-              || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+              || github.event_name == 'push')
         env:
           MONTH: ${{ steps.plan.outputs.month }}
         run: |
@@ -125,8 +126,9 @@ jobs:
       - name: Save this month's memo
         if: >-
           success() && steps.memo.outputs.cache-hit != 'true'
+          && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-              || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+              || github.event_name == 'push')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: policy-check-${{ steps.plan.outputs.month }}
