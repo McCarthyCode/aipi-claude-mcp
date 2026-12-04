@@ -46,6 +46,13 @@ CASES = [
     ("It went 10 - 3.", "It went 10 - 3."),
     # Model numbers are names, not ranges.
     ("A Boeing 737-800 landed.", "A Boeing 737-800 landed."),
+    ("Boeing 737-800.", "Boeing 737-800."),
+    ("Boeing 737-800 jets landed.", "Boeing 737-800 jets landed."),
+    # "is" after a range is not a result unless a number follows.
+    ("The range 48-56 is typical.", "The range 48 to 56 is typical."),
+    ("A 9-5 is hard work.", "A 9-5 is hard work."),  # left >= right: left alone, like a score
+    ("The low is -3 - -1.", "The low is minus 3 to minus 1."),
+    ("So 3x4=12.", "So 3 times 4 equals 12."),
     ("Call 555-1234 or 1-800-555-1234.", "Call 555-1234 or 1-800-555-1234."),
     ("Due 12-04-2026.", "Due 12-04-2026."),
     ("So 5 - 3 = 2.", "So 5 minus 3 equals 2."),

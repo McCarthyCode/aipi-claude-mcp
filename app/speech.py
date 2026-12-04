@@ -289,10 +289,18 @@ def _money_fix_zero(text: str) -> str:
 
 
 _DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
-_NOT_MODELS = _DAYS | {"may"} | {month.lower() for month in MONTHS.values()}
+_DATE_WORDS = _DAYS | {"may"} | {month.lower() for month in MONTHS.values()}
+# Words that can start a sentence before a range. Any other capitalized word right
+# before a dash pair is taken as a name with a model number (Boeing 737-800).
+_RANGE_STARTERS = _DATE_WORDS | {
+    "a", "an", "the", "about", "around", "roughly", "nearly", "almost", "approximately", "some", "only", "just",
+    "up", "down", "over", "under", "at", "by", "to", "on", "in", "for", "from", "between", "and", "or", "but", "so",
+    "then", "now", "today", "tonight", "tomorrow", "usually", "typically", "mostly", "expect", "highs", "lows",
+    "temps", "temperatures", "pages", "ages", "hours", "open", "it", "it's", "that's", "we", "you", "i", "they",
+}  # fmt: skip
 _TIME_OR_NUM = r"\d+(?:[.:]\d+)?(?: [ap] m)?"
 _DASH = re.compile(rf"(?<![\w.,:-])([-−]?{_TIME_OR_NUM})(\s*)([–-])(\s*)([-−]?{_TIME_OR_NUM})(?![\w-]|[.,]\d)")
-_RESULT = re.compile(r"\s*(?:=|(?:is|equals|leaves|gives|makes)\b)", re.I)
+_RESULT = re.compile(r"\s*(?:=|(?:is|equals|leaves|gives|makes)\s+[-−]?\d)", re.I)
 
 
 def _value(token: str) -> float | None:
@@ -310,7 +318,7 @@ def _dashes(sentence: str) -> str:
         left, gap1, dash, gap2, right = m.groups()
         spaced = bool(gap1 or gap2)
         before = sentence[: m.start()]
-        if "=" in sentence or _RESULT.match(sentence, m.end()) or (spaced and left[0] in "-−"):
+        if "=" in sentence or _RESULT.match(sentence, m.end()) or (spaced and left[0] in "-−" and right[0] not in "-−"):
             return f"{left} minus {right}"
         if dash == "–":
             return f"{left} to {right}"
@@ -318,8 +326,10 @@ def _dashes(sentence: str) -> str:
         if not spaced and len(digits_right) == 4 and len(digits_left) in (3, 5) and ":" not in left:
             return m.group(0)  # 555-1234, ZIP+4
         prev = re.search(r"(\S+)\s+$", before)
-        if prev and before.strip() != prev.group(1) and prev.group(1)[0].isupper():
-            if prev.group(1).rstrip(",").lower() not in _NOT_MODELS:
+        if prev and prev.group(1)[0].isupper():
+            word = prev.group(1).rstrip(",").lower()
+            first = before.strip() == prev.group(1)
+            if word not in (_RANGE_STARTERS if first else _DATE_WORDS):
                 return m.group(0)  # a name with a model number: Boeing 737-800
         lv, rv = _value(left), _value(right)
         if lv is None or rv is None or lv < rv:
@@ -400,7 +410,8 @@ def _numbers(text: str) -> str:
     text = re.sub(rf"({NUM})\s?({unit_names})(?![\w/])(?:\.(?=\s+(?-i:[a-z])))?", _unit, text, flags=re.I)
 
     # Multiplication and powers: 3x4, 2x faster, 2^10.
-    text = re.sub(r"(\d)x(?=\d)", r"\1 by ", text)  # 4x4, 1920x1080
+    # 4x4 and 1920x1080 are "by", unless the sentence is arithmetic: 3x4=12.
+    text = " ".join(s if "=" in s else re.sub(r"(\d)x(?=\d)", r"\1 by ", s) for s in re.split(r"(?<=[.!?])\s+", text))
     text = re.sub(r"(\d)\s?[x×*]\s?(?=\d)", r"\1 times ", text)
     text = re.sub(r"(\d)'\s?(\d{1,2})(?:\"|''|″)", r"\1 feet \2", text)  # 5'10"
     text = re.sub(r"(\d)x\b", r"\1 times", text)
