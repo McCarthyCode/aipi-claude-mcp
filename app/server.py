@@ -1,8 +1,8 @@
 """MCP server that lets an AiPi voice assistant hand questions to Claude.
 
 Claude runs through headless Claude Code on the user's Pro plan. The server speaks the
-MCP Streamable HTTP transport at /mcp, serves plan usage at /usage.json, and requires a
-bearer token everywhere except /healthz.
+MCP Streamable HTTP transport at /mcp and the legacy SSE transport at /sse, serves plan
+usage at /usage.json, and requires a bearer token everywhere except /healthz.
 """
 
 from __future__ import annotations
@@ -79,8 +79,8 @@ async def claude_usage() -> str:
     parts = [
         s
         for s in (
-            _window_sentence("five-hour session", usage.windows.get("session") or {}),
-            _window_sentence("weekly", usage.windows.get("weekly") or {}),
+            _window_sentence("five-hour session", usage.window("session")),
+            _window_sentence("weekly", usage.window("weekly")),
         )
         if s
     ]
@@ -124,7 +124,7 @@ class BearerAuth:
         self.expected = f"Bearer {token}".encode()
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope["path"] != "/healthz":
+        if scope["type"] in ("http", "websocket") and scope["path"] != "/healthz":
             got = dict(scope["headers"]).get(b"authorization", b"")
             if not hmac.compare_digest(got, self.expected):
                 await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
@@ -147,10 +147,22 @@ def main() -> None:
         raise SystemExit("Set AIPI_MCP_TOKEN to a random string of at least 24 characters.")
     if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
         raise SystemExit("Set CLAUDE_CODE_OAUTH_TOKEN (create one with `claude setup-token`).")
-    # host="0.0.0.0" turns off the SDK's localhost-only Host check: requests arrive
-    # through Tailscale Funnel with the node's public name, and the bearer token guards them.
+    uvicorn.run(BearerAuth(build_app(), TOKEN), host="0.0.0.0", port=PORT, proxy_headers=True)
+
+
+def build_app() -> Any:
+    """Streamable HTTP at /mcp, plus the legacy SSE transport at /sse and /messages/.
+
+    host="0.0.0.0" turns off the SDK's localhost-only Host check: requests arrive
+    through Tailscale Funnel with the node's public name, and the bearer token
+    guards them.
+    """
     app = mcp.streamable_http_app(host="0.0.0.0", stateless_http=True, json_response=True)
-    uvicorn.run(BearerAuth(app, TOKEN), host="0.0.0.0", port=PORT, proxy_headers=True)
+    # The SSE transport needs no lifespan, so its two routes join the streamable
+    # app, which keeps its own session-manager lifespan.
+    sse = mcp.sse_app(host="0.0.0.0")
+    app.router.routes.extend(r for r in sse.routes if getattr(r, "path", None) in ("/sse", "/messages"))
+    return app
 
 
 if __name__ == "__main__":

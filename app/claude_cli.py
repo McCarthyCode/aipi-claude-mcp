@@ -107,7 +107,7 @@ class Outcome:
 
 def _limit_reply(usage: UsageCache, spoken_time: Any) -> str:
     for name, label in (("session", "five-hour"), ("weekly", "weekly")):
-        w = usage.windows.get(name) or {}
+        w = usage.window(name)
         if w.get("status") == "rejected":
             when = spoken_time(w.get("resets_at")) if w.get("resets_at") else None
             tail = f" It resets {when}." if when else ""
@@ -139,20 +139,25 @@ class Claude:
             if resume is None:
                 self.session_id = None
                 self.usage.reset_context()
-            outcome = await self._run(question, resume)
+            deadline = time.monotonic() + TIMEOUT
+            outcome = await self._run(question, resume, deadline)
             if outcome.no_result and resume:
                 # The old session could not be resumed (Claude Code exits before any
                 # result); answer as a new conversation instead.
                 log.info("resume failed; starting a new conversation")
                 self.usage.reset_context()
-                outcome = await self._run(question, None)
+                outcome = await self._run(question, None, deadline)
             if outcome.session_id:
                 self.session_id = outcome.session_id
                 self.last_used = time.monotonic()
             return outcome.answer
 
-    async def _run(self, question: str, resume: str | None) -> Outcome:
+    async def _run(self, question: str, resume: str | None, deadline: float) -> Outcome:
+        """One Claude Code call. A retry shares the first call's deadline, so a question
+        never takes longer than CLAUDE_TIMEOUT_SECONDS in all."""
         started = time.monotonic()
+        if deadline - started <= 1:
+            return Outcome(TIMEOUT_REPLY)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *build_command(resume),
@@ -168,7 +173,7 @@ class Claude:
             log.error("could not start Claude Code: %s", e)
             return Outcome(UNREACHABLE_REPLY)
         try:
-            return await asyncio.wait_for(self._communicate(proc, question), TIMEOUT)
+            return await asyncio.wait_for(self._communicate(proc, question), deadline - started)
         except TimeoutError:
             log.warning("Claude Code timed out after %.0fs", time.monotonic() - started)
             return Outcome(TIMEOUT_REPLY)
@@ -180,9 +185,13 @@ class Claude:
 
     async def _communicate(self, proc: asyncio.subprocess.Process, question: str) -> Outcome:
         assert proc.stdin and proc.stdout and proc.stderr
-        proc.stdin.write(question.encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
+        try:
+            proc.stdin.write(question.encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
+        except (BrokenPipeError, ConnectionResetError):
+            # Claude Code exited before reading the question; its output says why.
+            log.warning("Claude Code closed stdin early")
         stderr_task = asyncio.create_task(proc.stderr.read())
 
         model: str | None = None

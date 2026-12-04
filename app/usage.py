@@ -76,6 +76,15 @@ class UsageCache:
         except OSError as e:
             log.warning("could not save usage cache: %s", e)
 
+    def window(self, name: str) -> dict[str, Any]:
+        """A cached window, or {} once its reset time has passed: its numbers are stale
+        then, and a "rejected" status no longer applies."""
+        w = self.windows.get(name) or {}
+        resets_at = w.get("resets_at")
+        if isinstance(resets_at, int | float) and resets_at <= time.time():
+            return {}
+        return w
+
     def record_rate_limit(self, event: dict[str, Any]) -> None:
         """Store the windows from a stream-json rate_limit_event."""
         info = event.get("rate_limit_info")
@@ -162,8 +171,8 @@ class UsageCache:
         def epoch(value: Any) -> int:
             return int(value) if isinstance(value, int | float) else 0
 
-        session = self.windows.get("session") or {}
-        weekly = self.windows.get("weekly") or {}
+        session = self.window("session")
+        weekly = self.window("weekly")
         if "rejected" in (session.get("status"), weekly.get("status")):
             status = "limited"
         elif session.get("used_pct") is None or weekly.get("used_pct") is None:

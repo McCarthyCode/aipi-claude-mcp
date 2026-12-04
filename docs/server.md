@@ -6,8 +6,8 @@ your Claude Pro (or Max) plan instead of API credit. It runs Claude through head
 so Claude can search the web and do nothing else. It also answers weather and time
 questions itself, and reports how much of the plan's usage limits is left.
 
-It speaks MCP's Streamable HTTP transport at `/mcp`, requires a bearer token, and
-runs as its own Tailscale node published to the internet with Funnel, so the AiPi's
+It speaks MCP's Streamable HTTP transport at `/mcp` and the older SSE transport at
+`/sse`, requires a bearer token, and runs as its own Tailscale node published to the internet with Funnel, so the AiPi's
 cloud console can reach it.
 
 ## Tools
@@ -26,6 +26,7 @@ All replies are plain sentences for text-to-speech.
 | Path | Auth | Returns |
 |---|---|---|
 | `POST /mcp` | Bearer token | MCP Streamable HTTP, stateless, JSON responses. |
+| `GET /sse`, `POST /messages/` | Bearer token | MCP over the legacy SSE transport, for clients that only speak SSE. |
 | `GET /usage.json` | Bearer token | Plan and context usage (below). |
 | `GET /healthz` | None | `ok`. |
 
@@ -33,7 +34,8 @@ Every path except `/healthz` answers `401` without `Authorization: Bearer <AIPI_
 
 ### `/usage.json`
 
-For the AiPi firmware's progress bars on its 128×128 touchscreen. It's one flat
+For the AiPi firmware's progress bars on its 128×128 TFT screen (the AiPi Lite
+manual gives an ESP32-S3 with a 128×128 TFT LCD). It's one flat
 object of integers (plus one short string), so a small microcontroller can parse it
 without a full JSON library:
 
@@ -51,7 +53,9 @@ without a full JSON library:
 | `context_pct` | Percent (0–100) of the model's context window the current conversation uses. It drops to 0 when a new conversation starts. |
 | `as_of` | When the values were last updated, Unix epoch seconds. |
 
-A percentage the server hasn't seen yet is `-1`, and a time is `0`.
+A percentage the server hasn't seen yet is `-1`, and a time is `0`. Once a
+window's reset time passes, its cached numbers are stale, so it reads `-1`/`0`
+(and `status` stops saying `limited`) until the next call refreshes it.
 
 **Where the numbers come from.** The server never polls the plan. Every
 `ask_claude` call runs `claude -p --output-format stream-json --verbose`, which
@@ -152,7 +156,23 @@ possible:
 
 - **MCP Name:** `Claude`
 - **MCP Description:** `Ask Claude hard questions and about current events (it can search the web), check the weather or the time, or ask how much of the Claude plan is left. Returns short spoken answers.`
-- **Parameter Configuration:**
+- **Parameter Configuration:** the AiPi manual says custom MCPs support only SSE,
+  while the console form offers both SSE and streamable. The server speaks both, so
+  use the SSE variant first:
+
+  ```json
+  {
+    "mcpServers": {
+      "claude": {
+        "url": "https://aipi-claude-mcp.<tailnet>.ts.net/sse",
+        "type": "sse",
+        "headers": { "Authorization": "Bearer <AIPI_MCP_TOKEN>" }
+      }
+    }
+  }
+  ```
+
+  or, if the console accepts streamable:
 
   ```json
   {
@@ -166,6 +186,9 @@ possible:
   }
   ```
 
+  With SSE, the client opens `/sse`, which names a `/messages/?session_id=…`
+  endpoint for its requests; both need the `Authorization` header.
+
 ## Settings
 
 All in `.env`; see `.env.example`.
@@ -177,7 +200,7 @@ All in `.env`; see `.env.example`.
 | `AIPI_VERSION` | `latest` | Image tag to run. |
 | `CLAUDE_MODEL` | `sonnet` | An alias (`sonnet`, `opus`, `haiku`) or a full model name. |
 | `CLAUDE_EFFORT` | Claude Code's default | `low`…`max`. Higher is smarter, slower and uses more of the plan. |
-| `CLAUDE_TIMEOUT_SECONDS` | `90` | After this, the call is killed and Claude says it took too long. |
+| `CLAUDE_TIMEOUT_SECONDS` | `90` | The most one question can take, including a retry when an old conversation can't be resumed. After it, the call is killed and Claude says it took too long. |
 | `CONVERSATION_TTL_SECONDS` | `900` | Idle time before follow-ups start a new conversation. |
 | `TZ` | `UTC` | Local zone for `get_time` and spoken reset times. |
 | `DEFAULT_LOCATION` | none | Used by `get_weather` when no place is named. |
