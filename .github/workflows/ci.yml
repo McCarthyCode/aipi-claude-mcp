@@ -28,17 +28,19 @@ jobs:
       contents: read
     outputs:
       python: ${{ steps.found.outputs.python }}
+      tests: ${{ steps.found.outputs.tests }}
       docker: ${{ steps.found.outputs.docker }}
       markdown: ${{ steps.found.outputs.markdown }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Look for Python, a Dockerfile and Markdown
+      - name: Look for Python, tests, a Dockerfile and Markdown
         id: found
         run: |
           {
             echo "python=${{ hashFiles('app/**/*.py') != '' }}"
+            echo "tests=${{ hashFiles('app/tests/test_*.py') != '' }}"
             echo "docker=${{ hashFiles('Dockerfile') != '' }}"
             echo "markdown=${{ hashFiles('**/*.md') != '' }}"
           } >> "$GITHUB_OUTPUT"
@@ -71,6 +73,29 @@ jobs:
       # linter skips.
       - name: Compile
         run: python -m compileall -q app
+
+  tests:
+    name: Test the Python
+    needs: files
+    if: needs.files.outputs.tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      # The server's pinned packages plus pytest. The tests make no network calls
+      # and need no secrets: Claude Code and Open-Meteo are stood in for locally.
+      - name: Install
+        run: pip install -r app/requirements.txt -r app/requirements-dev.txt
+      - name: Run pytest
+        working-directory: app
+        run: python -m pytest -q -p no:cacheprovider tests
 
   docker:
     name: Build the image (no push)

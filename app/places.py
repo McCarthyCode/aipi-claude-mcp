@@ -9,6 +9,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
+from calls import set_status
+from speech import spoken_clock, spoken_number
+
 LOCAL_TZ = os.environ.get("TZ", "UTC") or "UTC"
 DEFAULT_LOCATION = os.environ.get("DEFAULT_LOCATION", "")
 UNITS = os.environ.get("WEATHER_UNITS", "fahrenheit").lower()
@@ -52,13 +55,16 @@ def local_zone() -> ZoneInfo:
 
 
 def _clock(dt: datetime) -> str:
-    hour = dt.hour % 12 or 12
-    suffix = "AM" if dt.hour < 12 else "PM"
-    return f"{hour} {suffix}" if dt.minute == 0 else f"{hour}:{dt.minute:02d} {suffix}"
+    return spoken_clock(dt.hour, dt.minute)
+
+
+def spoken_date(dt: datetime) -> str:
+    """'Thursday, December 4'."""
+    return f"{dt:%A}, {dt:%B} {dt.day}"
 
 
 def spoken_time(epoch: float | None, zone: ZoneInfo | None = None) -> str | None:
-    """'at 3 PM today', 'tomorrow at 9:30 AM', 'on Friday at 9 AM' in the local zone."""
+    """'at 3 p m today', 'tomorrow at 9:30 a m', 'on Friday at 9 a m' in the local zone."""
     if epoch is None:
         return None
     zone = zone or local_zone()
@@ -70,7 +76,7 @@ def spoken_time(epoch: float | None, zone: ZoneInfo | None = None) -> str | None
         return f"tomorrow at {_clock(when)}"
     if 1 < days < 7:
         return f"on {when:%A} at {_clock(when)}"
-    return f"on {when:%B} {when.day} at {_clock(when)}"
+    return f"on {spoken_date(when)} at {_clock(when)}"
 
 
 async def geocode(client: httpx.AsyncClient, place: str) -> dict[str, Any] | None:
@@ -109,12 +115,14 @@ def _place_name(geo: dict[str, Any]) -> str:
 async def get_weather(location: str) -> str:
     location = location.strip() or DEFAULT_LOCATION
     if not location:
+        set_status("no_location")
         return "Which city should I check the weather for?"
     fahrenheit = UNITS.startswith("f")
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
             geo = await geocode(client, location)
             if not geo:
+                set_status("not_found")
                 return f"I couldn't find a place called {location}."
             r = await client.get(
                 FORECAST_URL,
@@ -132,6 +140,7 @@ async def get_weather(location: str) -> str:
             r.raise_for_status()
             data = r.json()
     except httpx.HTTPError, ValueError, KeyError:
+        set_status("upstream_error")
         return "I couldn't get the weather just now."
 
     try:
@@ -140,18 +149,21 @@ async def get_weather(location: str) -> str:
         wind_unit = "miles per hour" if fahrenheit else "kilometers per hour"
         sky = WMO_CODES.get(cur.get("weather_code"), "mixed conditions")
         temp, feels = round(cur["temperature_2m"]), round(cur["apparent_temperature"])
-        text = f"In {_place_name(geo)}, it's {temp} {unit} with {sky}"
-        text += f", feeling like {feels}." if abs(feels - temp) >= 3 else "."
-        high, low = round(day["temperature_2m_max"][0]), round(day["temperature_2m_min"][0])
-        text += f" Today's high is {high} and the low is {low}."
+        # Short sentences, and "minus 5" rather than "-5", which TTS can drop.
+        text = f"In {_place_name(geo)}, it's {spoken_number(temp)} {unit} with {sky}."
+        if abs(feels - temp) >= 3:
+            text += f" It feels like {spoken_number(feels)}."
+        high, low = day["temperature_2m_max"][0], day["temperature_2m_min"][0]
+        text += f" Today's high is {spoken_number(high)}, and the low is {spoken_number(low)}."
         rain = day.get("precipitation_probability_max", [None])[0]
         if isinstance(rain, int | float) and rain >= 20:
-            text += f" There's a {round(rain)} percent chance of precipitation."
+            text += f" There's a {round(rain)} percent chance of rain or snow."
         wind = cur.get("wind_speed_10m")
         if isinstance(wind, int | float) and wind >= 15:
-            text += f" Wind is {round(wind)} {wind_unit}."
+            text += f" The wind is {round(wind)} {wind_unit}."
         return text
     except KeyError, IndexError, TypeError:
+        set_status("bad_data")
         return "I couldn't get the weather just now."
 
 
@@ -170,14 +182,17 @@ async def get_time(timezone: str) -> str:
                 async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
                     geo = await geocode(client, timezone)
             except httpx.HTTPError, ValueError:
+                set_status("upstream_error")
                 return "I couldn't look up that place just now."
             if not geo or not geo.get("timezone"):
+                set_status("not_found")
                 return f"I don't know the time zone for {timezone}."
             try:
                 zone = ZoneInfo(geo["timezone"])
             except ZoneInfoNotFoundError, ValueError:
+                set_status("not_found")
                 return f"I don't know the time zone for {timezone}."
             label = _place_name(geo)
     now = datetime.now(zone)
     where = f" in {label}" if label else ""
-    return f"It's {_clock(now)}{where}, {now:%A}, {now:%B} {now.day}."
+    return f"It's {_clock(now)}{where}. It's {spoken_date(now)}."

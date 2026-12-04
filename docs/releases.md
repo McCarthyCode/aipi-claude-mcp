@@ -10,6 +10,10 @@ and a skipped job reports as passing.
 - **Lint and compile the Python** (when `app/**/*.py` exists): `ruff check`,
   `ruff format --check` and `python -m compileall` on `app/`, with Python 3.15 (the
   image's) and a pinned ruff.
+- **Test the Python** (when `app/tests/test_*.py` exists): `pytest` on `app/tests`
+  with Python 3.15, the server's pinned packages and a pinned pytest
+  (`app/requirements-dev.txt`). The tests stand in for Claude Code and Open-Meteo
+  locally, so they make no network calls and use no secrets.
 - **Build the image (no push)** (when `Dockerfile` exists): `docker build` for
   linux/amd64 with Buildx. Nothing is pushed.
 - **Lint workflows:** `actionlint`, which also runs `shellcheck` on each `run:`
