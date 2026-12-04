@@ -96,8 +96,8 @@ releases anyway; `auto` applies it.
 ### The image
 
 When a release is published (not for a docs-only push) and the released commit has
-a `Dockerfile`, a second
-job in the same workflow builds it for linux/amd64 and linux/arm64 and pushes
+a `Dockerfile`, a second job in the same workflow builds it for linux/amd64 and
+linux/arm64 and pushes
 
 - `ghcr.io/mccarthycode/aipi-claude-mcp:X.Y.Z`
 - `ghcr.io/mccarthycode/aipi-claude-mcp:X.Y`
