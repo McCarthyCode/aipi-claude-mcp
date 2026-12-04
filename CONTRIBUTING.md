@@ -7,10 +7,19 @@ directly, and only the maintainer merges.
 
 Each pull request needs:
 
-- **Exactly one release label:** `release:patch` for fixes and dependency updates,
-  `release:minor` for new features, `release:major` for changes that break existing
-  setups (an environment variable renamed, a tool removed). The merge releases the
-  next version by that part; see [docs/releases.md](docs/releases.md).
+- **Exactly one release label, if it changes code:** `release:patch` for fixes and
+  dependency updates, `release:minor` for new features, `release:major` for changes
+  that break existing setups (an environment variable renamed, a tool removed). The
+  merge releases the next version by that part; see
+  [docs/releases.md](docs/releases.md).
+
+  A docs-only pull request, where every changed file is a Markdown file, is under
+  `docs/`, or is the license, needs no label: merging it releases nothing and builds
+  no image. Anything else counts as code, including `.github/`, the Dockerfile,
+  `app/` and compose files. `.github/scripts/docs_only.sh` is the one definition both
+  workflows use; to see how a change is classified, run
+  `git diff --name-only --no-renames origin/main... | .github/scripts/docs_only.sh`
+  (exit 0 means docs-only).
 - **Its own runbook** at `docs/runbooks/NNN.md`, where NNN is the pull request's
   number zero-padded to three digits (PR 7 → `docs/runbooks/007.md`). It says what
   changed, how it was tested, and anything the maintainer has to do by hand. Describe
@@ -30,7 +39,7 @@ These run on every pull request; [docs/releases.md](docs/releases.md) describes 
 | Build the image (no push) | `docker build .` succeeds |
 | Lint workflows | `actionlint` clean |
 | Check Markdown links | every link to a file in the repo, and its `#fragment`, resolves |
-| Exactly one release label | see above |
+| Exactly one release label | see above; passes for docs-only pull requests |
 | Runbook for this PR | see above |
 
 To run them locally:

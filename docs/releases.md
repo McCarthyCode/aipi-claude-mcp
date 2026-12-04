@@ -22,8 +22,14 @@ and a skipped job reports as passing.
 Two more checks run on each pull request, each in its own workflow so it re-runs
 only on the events it cares about:
 
-- **Exactly one release label:** `.github/workflows/release-label.yml`; see
-  "Releases" below.
+- **Exactly one release label:** `.github/workflows/release-label.yml` fails unless
+  a pull request that changes code carries exactly one of `release:patch`,
+  `release:minor` or `release:major`. A docs-only pull request (see "Docs-only
+  changes" below) passes with or without labels; with one, the check adds a notice
+  that merging it releases nothing on its own. It reads the labels from the event
+  payload and the changed files from `gh api`, and its token has only
+  `contents: read` (to check out the classifier script) and `pull-requests: read`.
+  It re-runs when a label is added or removed and on every push.
 - **Runbook for this PR:** `.github/workflows/runbook.yml` fails unless the pull
   request's own changes add or modify `docs/runbooks/NNN.md`, NNN being its number
   zero-padded to three digits. A runbook with that number already on `main`, or one
@@ -45,14 +51,15 @@ image monthly, each at least a week old.
 `vX.Y.Z` tag (other tags, or ones with leading zeros, are ignored) and bumps it:
 
 - **patch** if the pull requests merged since that tag carry `release:patch`, or if
-  the push had no labelled pull request behind it;
+  none of them has a label (a direct push, or only docs-only pull requests);
 - **minor** or **major** if one of them carries `release:minor` or `release:major`.
   The highest label wins.
 
 With no tag yet, it bumps from `v0.0.0`, so the first `release:minor` merge is
 `v0.1.0`.
 
-It then runs `gh release create` on the pushed commit with GitHub's generated notes
+Unless every change since that tag is docs (see "Docs-only changes" below), it
+then runs `gh release create` on the pushed commit with GitHub's generated notes
 since the previous tag, and marks the release as latest. That job has
 `contents: write` and `pull-requests: read`, and nothing else.
 
@@ -63,9 +70,33 @@ releases can't stop unnoticed. Runs share one concurrency group, so versions fol
 push order; if several pushes land during one release, the middle ones are skipped,
 and the next release's bump and notes cover them.
 
+### Docs-only changes
+
+A change is docs-only when every file it touches is a Markdown file (`*.md`
+anywhere), is under `docs/`, or is the license (`LICENSE*`). Anything else counts
+as code, including `.github/`, the Dockerfile, `app/` and compose files. Both sides
+of a rename count, so moving code into `docs/` is a code change. The patterns live
+in one place, `.github/scripts/docs_only.sh`, which reads paths on stdin and exits 0
+if all of them are docs. Both workflows call it.
+
+On a push to `main`, before bumping, the release job lists the files changed since
+the latest tag with `git diff --name-only --no-renames` (on a full-history
+checkout; the compare API lists at most 300 files). If they're all docs, it writes
+a notice and the step-summary line "Docs-only since vX.Y.Z; no release.", publishes
+nothing, and the image job is skipped. The docs ship with the next code release,
+whose notes include them. With no tag yet, everything is new, so the first push
+always releases.
+
+Labels on docs-only pull requests aren't wasted: the next code release's bump reads
+the labels of every pull request merged since the latest tag, theirs included.
+
+Running **Release** by hand with `patch`, `minor` or `major` skips this check and
+releases anyway; `auto` applies it.
+
 ### The image
 
-When a release is published and the released commit has a `Dockerfile`, a second
+When a release is published (not for a docs-only push) and the released commit has
+a `Dockerfile`, a second
 job in the same workflow builds it for linux/amd64 and linux/arm64 and pushes
 
 - `ghcr.io/mccarthycode/aipi-claude-mcp:X.Y.Z`
@@ -86,7 +117,8 @@ release job sees the commit already released and stops.
 
 To release by hand, or to pick the bump for a push that had no pull request, run
 **Release** from the Actions tab (Run workflow, branch `main`) and choose `patch`,
-`minor` or `major`; `auto` reads the labels as a push would. It releases the head of
+`minor` or `major`, which release even when only docs changed; `auto` reads the
+labels and applies the docs-only check, as a push would. It releases the head of
 `main` if that isn't released yet, and pushes its image if there's a Dockerfile.
 
 ## Repository settings

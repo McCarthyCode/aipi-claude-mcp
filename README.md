@@ -29,13 +29,31 @@ Dockerfile and its setup guide, `docs/server.md`, arrive in #2.
 
 ## How releases work
 
-Every pull request to `main` carries exactly one of the labels `release:patch`,
-`release:minor` or `release:major`. When it merges, the Release workflow bumps the
-latest `vX.Y.Z` tag by that part, publishes a GitHub release with generated notes,
-and, once the repo has a Dockerfile, pushes the image as
+Versions follow [Semantic Versioning 2.0.0](https://semver.org/):
+
+> Given a version number MAJOR.MINOR.PATCH, increment the:
+>
+> 1. MAJOR version when you make incompatible API changes
+> 2. MINOR version when you add functionality in a backward compatible manner
+> 3. PATCH version when you make backward compatible bug fixes
+>
+> Additional labels for pre-release and build metadata are available as extensions
+> to the MAJOR.MINOR.PATCH format.
+
+Here the "API" is what a deployment depends on: the MCP tools and their parameters,
+`/usage.json`, and the environment variables in `.env`. This repo doesn't use
+pre-release or build labels.
+
+Every pull request to `main` that changes code carries exactly one of the labels
+`release:patch`, `release:minor` or `release:major`. When it merges, the Release
+workflow bumps the latest `vX.Y.Z` tag by that part, publishes a GitHub release with
+generated notes, and, once the repo has a Dockerfile, pushes the image as
 `ghcr.io/mccarthycode/aipi-claude-mcp` with the tags `X.Y.Z`, `X.Y` and `latest`.
-[docs/releases.md](docs/releases.md) has the details, including how to release by
-hand.
+
+Docs-only changes (Markdown files, anything under `docs/`, and the license) don't
+need a label, and merging them releases nothing and builds no image. They ship with
+the next code release. [docs/releases.md](docs/releases.md) has the details,
+including how to release by hand.
 
 ## Contributing and security
 

@@ -8,6 +8,10 @@
 # label still counts when its own run was skipped.
 # The release notes are GitHub's generated notes since the previous tag.
 #
+# A push whose changes since the latest tag are all docs (.github/scripts/docs_only.sh)
+# releases nothing and builds no image. Running the workflow by hand with patch,
+# minor or major releases anyway.
+#
 # The image job lives in this workflow, not in one triggered by the release:
 # a release created with the workflow's own token doesn't start other workflows.
 # It's skipped while the repo has no Dockerfile.
@@ -45,7 +49,8 @@ jobs:
       contents: write       # create the tag and the release
       pull-requests: read   # read the merged PRs' labels
     outputs:
-      # Empty when nothing was released (this commit is already tagged).
+      # Empty when nothing was released (this commit is already tagged, or
+      # everything since the latest tag is docs). The image job is gated on it.
       version: ${{ steps.publish.outputs.version }}
       # "true" when the released commit has a Dockerfile to build.
       image: ${{ steps.dockerfile.outputs.image }}
@@ -55,11 +60,14 @@ jobs:
       SHA: ${{ github.sha }}
       BUMP_INPUT: ${{ inputs.bump || 'auto' }}
     steps:
-      # Only to see whether there's a Dockerfile; nothing from it runs here.
+      # Full history and tags, so the docs-only check can diff against the
+      # latest tag. .github/scripts/docs_only.sh is the only file from the
+      # checkout that runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Check for a Dockerfile
         id: dockerfile
         run: echo "image=${{ hashFiles('Dockerfile') != '' }}" >> "$GITHUB_OUTPUT"
@@ -92,6 +100,22 @@ jobs:
                 echo "::error::$SHA is $status relative to $latest. The latest vX.Y.Z tag isn't an ancestor of main; move or delete it, then re-run."
                 exit 1 ;;
             esac
+          fi
+
+          # Docs-only since the latest tag: no release and no image. Uses the
+          # local diff rather than the compare API, which lists at most 300
+          # files. --no-renames lists both sides of a rename, so code moved
+          # into docs/ still counts as code. With no tag yet, everything is new,
+          # so it releases. A bump chosen by hand releases anyway.
+          if [ "$BUMP_INPUT" = auto ] && [ -n "$latest" ]; then
+            # Assigned, not piped into the check, so a failed diff fails the
+            # run instead of passing for a code change.
+            changed=$(git -c core.quotePath=false diff --name-only --no-renames "$latest" "$SHA")
+            if .github/scripts/docs_only.sh <<<"$changed"; then
+              echo "::notice::Only docs changed since $latest; nothing to release."
+              echo "Docs-only since $latest; no release." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
 
           bump=$BUMP_INPUT
