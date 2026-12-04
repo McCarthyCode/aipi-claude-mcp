@@ -1,4 +1,4 @@
-# aipi-claude-mcp
+# AiPi Claude MCP
 
 An MCP server that lets an AiPi voice assistant ask Claude questions, using a Claude
 Pro plan through headless Claude Code, and also tell the time and weather.
